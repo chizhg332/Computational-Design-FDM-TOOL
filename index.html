@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Bucket Explorer</title>
+<meta name="claude:search" content="Interactive 3D explorer for a force-density form-finding net whose topology is mutated until member lengths fit stock pieces in length buckets. Run a search, then scrub through every mutation attempt to see the parent and child nets side by side, the member picked, the operation, the validity check and the annealing accept decision. Includes a pavilion view, a cut list, a length histogram against the buckets, a comparison of selection modes and a workflow diagram of the search.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap">
+<style>
+/* VOICE: an engineer's bench tool, calm and exact; the findings in numbers, not decoration.
+   IDEA: a timber cutting list: each stock bucket has a paint mark, every member wears the mark of the piece it is cut from.
+   PICTURE: the two 3D nets, parent and child, filling the first screen, with the attempt scrubber under them.
+   COLOUR and TYPE: white ground, ink black; bucket paint marks blue / amber / magenta, red for over-long; Figtree.
+   LAYOUT: settings rail on the left, viewports + scrubber, then four reasoning cards, then charts and the cut list. */
+:root{color-scheme:light;   /* light mode only, also when the viewer asks for dark */
+  --bg:light-dark(#ffffff,#0e1116);--panel:light-dark(#f3f5f7,#161a21);--line:light-dark(#dfe3e8,#2a313b);
+  --ink:light-dark(#111418,#e9edf2);--muted:light-dark(#5b6672,#97a3b0);
+  --b0:#2563eb;--b1:#d99a00;--b2:#c0389a;--b3:#0f9d8a;--b4:#7c5cff;--over:#e11d2e;
+  --ok:light-dark(#11804a,#3cc47f);--bad:light-dark(#c0352b,#ff6b5f);--warn:light-dark(#9a6700,#e2a93b);--acc:light-dark(#111418,#e9edf2)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1{font-weight:800;font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0 0 4px;text-wrap:balance}
+h2{font-size:15px;font-weight:600;margin:0 0 6px}
+.lede{color:var(--muted);margin:0;max-width:78ch}
+header{padding:18px max(2vw,14px) 12px;border-bottom:1px solid var(--line)}
+.app{display:grid;grid-template-columns:290px minmax(0,1fr);gap:0}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:12px;position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain}
+aside>*{flex-shrink:0}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0;padding:12px 12px 14px;background:var(--bg);display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+legend{font-weight:650;font-size:13px;letter-spacing:.02em;text-transform:uppercase;color:var(--ink);padding:0 6px;margin-left:-4px}
+fieldset .hint{font-size:12px}
+[hidden]{display:none!important}
+label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--muted)}
+label.full{grid-column:1/-1}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;min-height:36px}
+.chk{display:flex;flex-wrap:wrap;gap:4px 10px;grid-column:1/-1;font-size:13px}
+.chk label{flex-direction:row;align-items:center;gap:4px;color:var(--ink)}
+.chk input{width:auto;min-height:0}
+button{font:inherit;font-weight:600;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.primary{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+button:hover{border-color:var(--muted)}
+:focus-visible{outline:2px solid var(--b0);outline-offset:2px}
+.hint{font-size:12.5px;color:var(--muted);margin:0}
+.method p{margin:0 0 8px}.xgrid{display:grid;grid-template-columns:minmax(250px,300px) 1fr;gap:18px;margin-top:10px}@media (max-width:900px){.xgrid{grid-template-columns:1fr}}
+.fx{align-self:start;position:sticky;top:8px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14px}.fx h3{margin:0 0 8px}
+.fl{padding:6px 8px;border-radius:6px;margin-bottom:4px;line-height:1.5;transition:background .25s}.fl.on{background:rgba(220,38,38,.10);box-shadow:inset 3px 0 0 var(--over)}
+.fn{display:block;font-size:11.5px;color:var(--muted)}.fv{display:block;font-size:12.5px;color:var(--muted)}.fxnow{font-size:13px;margin-top:8px;line-height:1.5}.fxnow:empty{display:none}
+.zcap{font-size:14px;line-height:1.45;min-height:5.5em;padding:8px 10px;border-left:3px solid var(--b0);background:rgba(37,99,235,.06);margin-bottom:8px}.zcap b{font-weight:650}.refs{font-size:12px;color:var(--muted);padding-left:20px;margin:8px 0 0}.refs li{margin-bottom:3px}#kres table{margin:6px 0 10px}
+main{padding:12px max(1.5vw,12px) 40px;display:flex;flex-direction:column;gap:12px}
+.viewwrap{position:relative;height:min(58vh,560px);min-height:340px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:light-dark(#fbfcfd,#12161c)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.tag{position:absolute;padding:6px 10px;font-size:13px;pointer-events:none;background:color-mix(in srgb,var(--bg) 85%,transparent);border-radius:6px;max-width:92%}
+.tag b{font-weight:600}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.stage .viewwrap{height:auto;min-height:340px}
+.topo2d{margin:0;border:1px solid var(--line);border-radius:10px;background:light-dark(#fbfcfd,#12161c);padding:6px 8px 4px;display:flex;flex-direction:column;height:min(58vh,560px);min-height:340px}
+.topo2d figcaption{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}.topo2d figcaption b{color:var(--ink)}.mutrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 10px}
+.topo2d svg{display:block;width:100%;flex:1;min-height:0}
+.mutchk{flex-direction:row!important;align-items:center;gap:5px;font-size:12px}.mutchk input{width:auto;min-height:0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 6px;vertical-align:-1px}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}.stage .viewwrap{height:min(58vh,560px)}}
+.plan figure{margin:0;border:1px solid var(--line);border-radius:10px;background:light-dark(#fbfcfd,#12161c);padding:6px 8px 4px}
+.plan figcaption{font-size:12px;color:var(--muted)}
+.plan svg{display:block;width:100%;height:min(40vh,360px)}
+@media(max-width:640px){.plan{grid-template-columns:1fr}}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;padding:5px 8px;border-radius:5px;display:none;white-space:nowrap;z-index:3}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar input[type=range]{flex:1 1 260px;min-height:28px;padding:0;accent-color:var(--ink);border:0}
+.count{font-weight:600;font-variant-numeric:tabular-nums;min-width:11ch;text-align:right}
+.chip{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12.5px;font-weight:600;border:1.5px solid currentColor;white-space:nowrap}
+.c-ok{color:var(--ok)}.c-bad{color:var(--bad)}.c-warn{color:var(--warn)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);align-items:center}
+.sw{display:inline-block;width:18px;height:5px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card h3{font-size:12.5px;font-weight:600;color:var(--muted);margin:0 0 4px}
+.card .big{font-size:19px;font-weight:800;line-height:1.2;margin-bottom:3px}
+.card p{margin:0;font-size:13.5px}
+.num{font-variant-numeric:tabular-nums}
+.row2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+.fig{position:relative;height:210px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig.small{height:110px}
+svg text{fill:var(--muted);font:11.5px Figtree,system-ui,sans-serif}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--muted)}
+.scroll{overflow-x:auto}
+.mark{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.flow{margin:8px 0 0}.flow svg{width:100%;max-width:820px;height:auto;display:block;color:var(--ink)}.flow .bx{fill:var(--bg);stroke:currentColor;stroke-width:1.3}.flow text{fill:var(--ink);font-size:12.5px}.flow .b{font-weight:600}.flow .ar{fill:none;stroke:currentColor;stroke-width:1.3}.flow .ar.lp{stroke:#2563eb;stroke-width:1.6}.flow .lb{font-size:12px;fill:var(--muted)}.flow .lb.lp{fill:#2563eb;writing-mode:vertical-rl}.flow .nt{font-size:12px;fill:var(--muted)}
+details summary{cursor:pointer;font-weight:600}
+
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line);position:static;height:auto;overflow:visible}.row2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.viewwrap{height:70vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Stock bucket explorer</h1>
+  <p class="lede">Scenario B: one q for every member, stock in length buckets, gravity from self-weight only. Each member is cut from the shortest piece that is long enough; the offcut is waste. Joints do not make up length. The search mutates the topology; scrub through every attempt below.</p>
+</header>
+<div class="app">
+<aside>
+  <fieldset><legend>1 · Net</legend>
+    <label class="full">Starting net<select id="net"></select></label>
+    <label>Span, m<input id="span" type="number" step="1" min="2" value="12"></label>
+    <label>Nodes per side<input id="nside" type="number" step="1" min="3" max="20" value="7"></label>
+    <label class="full">Supports<select id="sups"><option value="4">4: corners</option><option value="6">6: corners + middle of two opposite edges</option><option value="8">8: corners + middle of every edge</option><option value="edges">every edge node</option></select></label>
+    <p class="hint" id="netnote" style="margin:0;grid-column:1/-1"></p>
+    <label class="full">Form set by<select id="formBy"><option value="rise">target rise (q is solved to give it)</option><option value="q">force density q (given)</option></select></label>
+    <label class="formRise">Target rise, m<input id="rise" type="number" step="0.5" min="0.1" value="4"></label>
+    <label class="formQ">q (all members)<input id="q0" type="number" step="0.1" min="0.01" value="1"></label>
+  </fieldset>
+  <fieldset><legend>2 · Stock</legend>
+    <label class="full">Buckets, m<input id="buckets" value="1.5, 2, 2.5"></label>
+    <label>Section, mm<input id="secmin" type="number" step="1" min="10" value="45"></label>
+    <label>Density ρ, kg/m³<input id="rho" type="number" step="10" min="1" value="420"></label>
+    <p class="hint" style="margin:0;grid-column:1/-1">Load: self-weight of the stock only. Each member weighs ρ·g·(section)²·L, half to each end, re-solved until it settles.</p>
+  </fieldset>
+  <fieldset><legend>3 · Mutation search</legend>
+    <label class="full">Algorithm<select id="sel">
+      <option value="anneal">Annealing (1+1)</option><option value="greedy">Greedy (1+1)</option><option value="plus">(μ+λ), μ=10, λ=40</option></select></label>
+    <label class="annealOnly">Start accept p0<input id="p0" type="number" step="0.05" min="0.01" max="0.99" value="0.2"></label>
+    <label class="annealOnly">End T / start T<input id="tend" type="number" step="any" min="0" value="0.001"></label>
+    <label>Score exponent k<input id="k" type="number" step="0.5" min="0" placeholder="1" title="Blank = the suggested k for this algorithm (grey)"></label>
+    <label>Attempts<input id="iters" type="number" step="500" min="40" value="4000"></label>
+    <label>Seed<input id="seed" type="number" step="1" min="0" value="0"></label>
+    <p class="hint" id="knote" style="margin:0;grid-column:1/-1"></p>
+  </fieldset>
+  <fieldset><legend>4 · Operators and design rules</legend>
+    <div class="chk" id="ops"></div>
+    <label>Min member length, m<input id="minlen" type="number" min="0" step="0.1" placeholder="none"></label>
+    <label>Max member length, m<input id="maxlen" type="number" min="0" step="0.1" placeholder="none"></label>
+    <p class="hint" id="lennote" style="margin:0;grid-column:1/-1"></p>
+    <label>Min angle, °<input id="minang" type="number" step="5" min="0" max="90" value="20" title="Two members leaving one node at less than this (3D) are rejected"></label>
+    <span></span>
+    <p class="hint fixed" style="margin:0;grid-column:1/-1"><b>Always on (no control):</b> operators edit the 2D topology before FDM · no crossing or overlap in that diagram · every free node braced by 3+ members (max chain 1) · no crossings in plan after FDM · rewire / add connect to a graph neighbour. See the workflow below.</p>
+  </fieldset>
+  <button class="primary" id="go">Run search</button>
+  <label class="full">Compare<select id="cmpk"><option value="">the three selection modes, current k</option><option value="0,1,2,10">modes × k = 0, 1, 2, 10</option></select></label>
+  <button id="cmp">Compare, 5 seeds</button>
+  <p class="hint" id="runinfo">Loading 3D view…</p>
+</aside>
+<main>
+  <div class="stage">
+    <figure class="topo2d"><figcaption><span class="mutrow"><b>2D net topology</b><label class="mutchk"><input type="checkbox" id="showMut" checked>show the mutation <span class="key"><i style="background:var(--ok)"></i>accepted <i style="background:var(--bad)"></i>rejected</span></label></span>
+      <span class="hint" id="planNote"></span></figcaption>
+      <svg id="planP" role="img" aria-label="Topology diagram of the net before FDM"></svg></figure>
+    <div class="viewwrap" id="vw">
+    <canvas id="cv"></canvas>
+    <div class="tag" id="tagP" style="left:8px;top:8px"></div>
+    <div id="tip"></div>
+  </div>
+  </div>
+  <div class="bar">
+    <button id="prev" aria-label="Previous attempt">◀</button>
+    <button id="play" aria-label="Play">▶</button>
+    <button id="next" aria-label="Next attempt">▶|</button>
+    <input type="range" id="slider" min="0" max="0" value="0" aria-label="Attempt">
+    <span class="count" id="count">–</span>
+    <span id="status"></span>
+  </div>
+  <div class="bar">
+    <label style="flex-direction:row;align-items:center;gap:6px">Colour<select id="cmode" style="width:auto">
+      <option value="bucket">by stock bucket</option><option value="cost">by member cost</option><option value="prob">by pick probability</option></select></label>
+    <label style="flex-direction:row;align-items:center;gap:6px">Step through<select id="filter" style="width:auto">
+      <option value="all">every attempt</option><option value="acc">accepted only</option><option value="valid">valid children only</option></select></label>
+    <button id="tobest">Go to best</button>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="row2">
+    <div class="card"><h2>Fitness: stock cost ÷ total member length</h2>
+      <div class="fig"><svg id="fitsvg"></svg></div>
+      <div class="fig small"><svg id="memsvg"></svg></div></div>
+    <div class="card"><h2 id="histh">Member lengths and the stock they are cut from</h2>
+      <div class="fig"><svg id="histsvg"></svg></div>
+      <p class="hint">For each stock length: member lengths in 0.1 m bins (thin bars, coloured by the piece they are cut from), then the number of pieces of that length to buy (wide hatched bar). Red: longer than the longest piece. Black tick: the parent. Hover a bar to light up those members in 3D.</p></div>
+  </div>
+  <div class="row2">
+    <div class="card"><h2 id="cuth">Cut list</h2><p class="hint" style="margin:0 0 6px">What to order and cut for this design: pieces per stock length, metres bought, and metres cut off as waste.</p><div class="scroll"><table id="cut"></table></div></div>
+    <div class="card"><h2>Operator outcomes, this run</h2><div class="scroll"><table id="ops-t"></table></div></div>
+  </div>
+  <div class="card" id="cmpcard" hidden><h2>Selection modes compared, same budget and settings</h2><div class="scroll"><table id="cmpt"></table></div><p class="hint" id="cmpnote"></p></div>
+  <!--FLOW--><details class="card" open><summary>Workflow: what one run does</summary><figure class="flow"><svg viewBox="0 0 820 1086" role="img" aria-label="Workflow: FDM solve, stock cost, then a loop of pick member, choose operator by length against the buckets, check validity, FDM solve the child, and accept by the annealing rule."><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker></defs><rect x="145.0" y="16" width="370" height="52" rx="7" class="bx "/><text x="330.0" y="38.0" text-anchor="middle" class="b">Starting net</text><text x="330.0" y="54.0" text-anchor="middle">topology · one q for all (set by the 4 m rise) · supports</text><text x="528" y="30" text-anchor="start" class="nt">Load: self-weight only. Each member</text><text x="528" y="45" text-anchor="start" class="nt">weighs ρg·A_bucket·L, half to each end</text><text x="528" y="60" text-anchor="start" class="nt">(hanging model; flipped = pavilion)</text><rect x="180.0" y="100" width="300" height="44" rx="7" class="bx "/><text x="330.0" y="118.0" text-anchor="middle" class="b">FDM solve, repeated until the</text><text x="330.0" y="134.0" text-anchor="middle">self-weight loads settle (4–10 rounds)</text><polyline points="330,68 330,100" class="ar " marker-end="url(#ah)"/><rect x="150.0" y="172" width="360" height="62" rx="7" class="bx "/><text x="330.0" y="191.0" text-anchor="middle" class="b">Lengths Li → stock cost per member</text><text x="330.0" y="207.0" text-anchor="middle">offcut (B − L), where B is the shortest stock length ≥ L</text><text x="330.0" y="223.0" text-anchor="middle">or, if L &gt; 2.5 m, over-long penalty 2.5 + 10·(L − 2.5)</text><polyline points="330,144 330,172" class="ar " marker-end="url(#ah)"/><rect x="150.0" y="260" width="360" height="44" rx="7" class="bx "/><text x="330.0" y="278.0" text-anchor="middle" class="b">Fitness = (Σ cost + Σ range cost) ÷ Σ L</text><text x="330.0" y="294.0" text-anchor="middle">lower is better · range cost only if min / max length set</text><polyline points="330,234 330,260" class="ar " marker-end="url(#ah)"/><rect x="560" y="256" width="200" height="52" rx="7" class="bx " stroke-dasharray="5 4"/><text x="660.0" y="278.0" text-anchor="middle" class="b">Once: start temperature T0</text><text x="660.0" y="294.0" text-anchor="middle">median worsening of 200 trials</text><text x="660" y="324" text-anchor="middle" class="nt">is accepted with p0 = 0.2</text><polyline points="480,282 556,282" class="ar " marker-end="url(#ah)"/><rect x="160.0" y="336" width="340" height="62" rx="7" class="bx "/><text x="330.0" y="355.0" text-anchor="middle" class="b">1  Pick a member i (cost-weighted random draw)</text><text x="330.0" y="371.0" text-anchor="middle">Pi = (cost_i + ε) ÷ Σ (cost_j + ε)</text><text x="330.0" y="387.0" text-anchor="middle">with ε = 5 % of the average cost</text><polyline points="330,304 330,336" class="ar " marker-end="url(#ah)"/><polygon points="330,432 450,470 330,508 210,470" class="bx"/><text x="330" y="467" text-anchor="middle" class="b">Where is Li?</text><text x="330" y="481" text-anchor="middle">against the buckets</text><polyline points="330,398 330,432" class="ar " marker-end="url(#ah)"/><rect x="20" y="548" width="200" height="52" rx="7" class="bx "/><text x="120.0" y="570.0" text-anchor="middle" class="b">over-long (&gt; 2.5 m)</text><text x="120.0" y="586.0" text-anchor="middle">split · rewire · add</text><rect x="245" y="548" width="170" height="52" rx="7" class="bx "/><text x="330.0" y="570.0" text-anchor="middle" class="b">in range</text><text x="330.0" y="586.0" text-anchor="middle">any of the five</text><rect x="440" y="548" width="200" height="52" rx="7" class="bx "/><text x="540.0" y="570.0" text-anchor="middle" class="b">short (&lt; 1.5 m)</text><text x="540.0" y="586.0" text-anchor="middle">collapse · delete</text><polyline points="210,470 120,470 120,548" class="ar " marker-end="url(#ah)"/><text x="134" y="462" class="lb ">over-long</text><polyline points="330,508 330,548" class="ar " marker-end="url(#ah)"/><text x="338" y="532" class="lb ">in range</text><polyline points="450,470 540,470 540,548" class="ar " marker-end="url(#ah)"/><text x="470" y="462" class="lb ">short</text><text x="652" y="568" class="nt">+ move support, in all three,</text><text x="652" y="583" class="nt">if the member ends at a support</text><rect x="170.0" y="640" width="320" height="52" rx="7" class="bx "/><text x="330.0" y="662.0" text-anchor="middle" class="b">2  Apply one operator (uniform draw) → child</text><text x="330.0" y="678.0" text-anchor="middle">edits the 2D topology only (before FDM)</text><polyline points="120,600 120,622 240.0,622 240.0,640" class="ar " marker-end="url(#ah)"/><polyline points="540,600 540,622 420.0,622 420.0,640" class="ar " marker-end="url(#ah)"/><polyline points="330,600 330,640" class="ar " marker-end="url(#ah)"/><polygon points="330,730 440,770 330,810 220,770" class="bx"/><text x="330" y="767" text-anchor="middle" class="b">Valid?</text><text x="330" y="781" text-anchor="middle">rules at left</text><polyline points="330,692 330,730" class="ar " marker-end="url(#ah)"/><text x="210" y="755" text-anchor="end" class="nt">supports reached · one network</text><text x="210" y="770" text-anchor="end" class="nt">free nodes 3+ members (chain 1)</text><text x="210" y="785" text-anchor="end" class="nt">no overlap in the 2D topology</text><text x="210" y="800" text-anchor="end" class="nt">angles ≥ min angle (after FDM)</text><text x="210" y="815" text-anchor="end" class="nt">no crossing in plan (after FDM)</text><text x="210" y="830" text-anchor="end" class="nt">≤ 2× the starting members</text><rect x="520" y="748" width="150" height="44" rx="7" class="bx "/><text x="595.0" y="766.0" text-anchor="middle" class="b">Discard</text><text x="595.0" y="782.0" text-anchor="middle">parent stays</text><polyline points="440,770 516,770" class="ar " marker-end="url(#ah)"/><text x="450" y="762" class="lb ">no</text><rect x="170.0" y="850" width="320" height="52" rx="7" class="bx "/><text x="330.0" y="872.0" text-anchor="middle" class="b">3  FDM solve the whole child net (same q)</text><text x="330.0" y="888.0" text-anchor="middle">loads re-settled · lengths → child fitness</text><polyline points="330,810 330,850" class="ar " marker-end="url(#ah)"/><text x="338" y="834" class="lb ">yes</text><rect x="165.0" y="936" width="330" height="52" rx="7" class="bx "/><text x="330.0" y="958.0" text-anchor="middle" class="b">4  Accept?  Δ = f_child − f_parent</text><text x="330.0" y="974.0" text-anchor="middle">Δ ≤ 0 always · Δ &gt; 0 with p = exp(−Δ / T)</text><polyline points="330,902 330,936" class="ar " marker-end="url(#ah)"/><rect x="185.0" y="1022" width="290" height="44" rx="7" class="bx "/><text x="330.0" y="1040.0" text-anchor="middle" class="b">Keep best so far · cool T ← T · r</text><text x="330.0" y="1056.0" text-anchor="middle">current = child if accepted</text><polyline points="330,988 330,1022" class="ar " marker-end="url(#ah)"/><polyline points="475,1044 740,1044 740,366 504,366" class="ar lp" marker-end="url(#ah2)"/><text x="748" y="700" class="lb lp">next attempt (N times)</text><polyline points="595,748 595,724 740,724" class="ar lp" marker-end="url(#ah2)"/><rect x="10" y="1022" width="150" height="44" rx="7" class="bx "/><text x="85.0" y="1040.0" text-anchor="middle" class="b">After N attempts</text><text x="85.0" y="1056.0" text-anchor="middle">best design + cut list</text><polyline points="185,1044 164,1044" class="ar " marker-end="url(#ah)"/></svg><figcaption class="hint">Set-up runs once; steps 1–4 repeat for every attempt (blue arrows). <b>Fixed rules (always on, no control in the set-up panel):</b> (a) every operator edits the 2D topology diagram (the graph and its node layout before FDM) and never reads the solved 3D net; only the pick in step 1 uses the solved lengths; (b) that diagram may not get crossing or overlapping members, a member through a node, or two nodes on one spot, checked before FDM; (c) max chain 1: every free node keeps 3 or more members, so there are no 2-member joints; (d) no members crossing in plan after FDM; (e) rewire and add connect to a graph neighbour; (f) no joint cost. experiments/check_defaults.cjs tests (a)–(c) on every state of a run. Mutations change the graph; FDM then re-solves the whole net, so every free node can move, not only the ones next to the change. Self-weight is recomputed from the new lengths each time.</figcaption></figure></details><!--/FLOW-->
+  <!--OPS--><details class="card" open><summary>The six mutation operators</summary><figure class="flow"><svg viewBox="0 0 860 880" role="img" aria-label="The five mutation operators, each shown before and after on a small patch of the net."><defs><marker id="opar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs><text x="20" y="24" class="nt">Legend:</text><line x1="80" y1="20" x2="110" y2="20" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><text x="116" y="24" class="nt">picked member</text><line x1="222" y1="20" x2="252" y2="20" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><text x="258" y="24" class="nt">new member / node</text><line x1="388" y1="20" x2="418" y2="20" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4"/><text x="424" y="24" class="nt">removed</text><line x1="494" y1="20" x2="524" y2="20" stroke="var(--muted)" stroke-width="2"/><text x="530" y="24" class="nt">rest of the net (plan view, before FDM re-solves)</text><rect x="8" y="44" width="844" height="158" rx="8" fill="none" stroke="var(--line)"/><text x="24" y="70" class="b" style="font-size:15px">1  split</text><text x="24" y="90" class="nt">used when the member is: over-long, or in range</text><text x="24" y="108" class="nt">+1 member, +1 node</text><text x="24" y="132">A–B becomes A–N–B. N is a new free node,</text><text x="24" y="147">placed at the midpoint; FDM then moves</text><text x="24" y="162">it like every other node. Both halves</text><text x="24" y="177">keep the same q.</text><text x="422" y="64" text-anchor="middle" class="nt">before</text><line x1="370.0" y1="76.0" x2="422.0" y2="76.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="76.0" x2="474.0" y2="76.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="180.0" x2="422.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="180.0" x2="474.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="76.0" x2="370.0" y2="128.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="128.0" x2="370.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="76.0" x2="474.0" y2="128.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="128.0" x2="474.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="128.0" x2="474.0" y2="128.0" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><circle cx="370.0" cy="76.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="76.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="76.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="180.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="180.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="180.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="128.0" r="6" fill="var(--ink)"/><text x="358.0" y="132.0" text-anchor="middle" class="b">A</text><circle cx="474.0" cy="128.0" r="6" fill="var(--ink)"/><text x="486.0" y="132.0" text-anchor="middle" class="b">B</text><line x1="502" y1="128" x2="552" y2="128" stroke="var(--muted)" stroke-width="2" marker-end="url(#opar)"/><text x="672" y="64" text-anchor="middle" class="nt">after</text><line x1="620.0" y1="76.0" x2="672.0" y2="76.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="76.0" x2="724.0" y2="76.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="180.0" x2="672.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="180.0" x2="724.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="76.0" x2="620.0" y2="128.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="128.0" x2="620.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="76.0" x2="724.0" y2="128.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="128.0" x2="724.0" y2="180.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="128.0" x2="672.0" y2="128.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><line x1="672.0" y1="128.0" x2="724.0" y2="128.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><circle cx="620.0" cy="76.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="76.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="76.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="180.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="180.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="180.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="128.0" r="6" fill="var(--ink)"/><text x="608.0" y="132.0" text-anchor="middle" class="b">A</text><circle cx="724.0" cy="128.0" r="6" fill="var(--ink)"/><text x="736.0" y="132.0" text-anchor="middle" class="b">B</text><circle cx="672.0" cy="128.0" r="7" fill="var(--ok)"/><text x="672.0" y="116.0" text-anchor="middle" class="b">N</text><rect x="8" y="212" width="844" height="158" rx="8" fill="none" stroke="var(--line)"/><text x="24" y="238" class="b" style="font-size:15px">2  rewire</text><text x="24" y="258" class="nt">used when the member is: over-long, or in range</text><text x="24" y="276" class="nt">members ±0</text><text x="24" y="300">Keep one end (A, chosen at random) and</text><text x="24" y="315">move the other end to a node C that is</text><text x="24" y="330">nearer than B and not yet joined to A</text><text x="24" y="345">(one of the 3 nearest). B keeps its</text><text x="24" y="360">other members.</text><text x="422" y="232" text-anchor="middle" class="nt">before</text><line x1="370.0" y1="244.0" x2="422.0" y2="244.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="244.0" x2="474.0" y2="244.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="348.0" x2="422.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="348.0" x2="474.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="244.0" x2="370.0" y2="296.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="296.0" x2="370.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="244.0" x2="474.0" y2="296.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="296.0" x2="474.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="296.0" x2="474.0" y2="296.0" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><circle cx="370.0" cy="244.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="244.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="244.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="348.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="348.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="348.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="296.0" r="6" fill="var(--ink)"/><text x="358.0" y="300.0" text-anchor="middle" class="b">A</text><circle cx="474.0" cy="296.0" r="6" fill="var(--ink)"/><text x="486.0" y="300.0" text-anchor="middle" class="b">B</text><circle cx="422.0" cy="244.0" r="4" fill="var(--muted)"/><text x="434.0" y="260.0" text-anchor="middle" class="b">C</text><line x1="502" y1="296" x2="552" y2="296" stroke="var(--muted)" stroke-width="2" marker-end="url(#opar)"/><text x="672" y="232" text-anchor="middle" class="nt">after</text><line x1="620.0" y1="244.0" x2="672.0" y2="244.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="244.0" x2="724.0" y2="244.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="348.0" x2="672.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="348.0" x2="724.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="244.0" x2="620.0" y2="296.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="296.0" x2="620.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="244.0" x2="724.0" y2="296.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="296.0" x2="724.0" y2="348.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="296.0" x2="724.0" y2="296.0" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><line x1="620.0" y1="296.0" x2="672.0" y2="244.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><circle cx="620.0" cy="244.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="244.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="244.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="348.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="348.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="348.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="296.0" r="6" fill="var(--ink)"/><text x="608.0" y="300.0" text-anchor="middle" class="b">A</text><circle cx="724.0" cy="296.0" r="4" fill="var(--muted)"/><text x="736.0" y="300.0" text-anchor="middle" class="b">B</text><circle cx="672.0" cy="244.0" r="6" fill="var(--ink)"/><text x="684.0" y="260.0" text-anchor="middle" class="b">C</text><rect x="8" y="380" width="844" height="158" rx="8" fill="none" stroke="var(--line)"/><text x="24" y="406" class="b" style="font-size:15px">3  add</text><text x="24" y="426" class="nt">used when the member is: over-long, or in range</text><text x="24" y="444" class="nt">+1 member</text><text x="24" y="468">Brace: keep A–B and add a new member</text><text x="24" y="483">from one end (A) to a nearby node C it</text><text x="24" y="498">is not yet joined to. More members now</text><text x="24" y="513">share the load, which changes the shape</text><text x="24" y="528">and the lengths around A.</text><text x="422" y="400" text-anchor="middle" class="nt">before</text><line x1="370.0" y1="412.0" x2="422.0" y2="412.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="412.0" x2="474.0" y2="412.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="516.0" x2="422.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="516.0" x2="474.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="412.0" x2="370.0" y2="464.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="464.0" x2="370.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="412.0" x2="474.0" y2="464.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="464.0" x2="474.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="464.0" x2="474.0" y2="464.0" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><circle cx="370.0" cy="412.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="412.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="412.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="516.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="516.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="516.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="464.0" r="6" fill="var(--ink)"/><text x="358.0" y="468.0" text-anchor="middle" class="b">A</text><circle cx="474.0" cy="464.0" r="6" fill="var(--ink)"/><text x="486.0" y="468.0" text-anchor="middle" class="b">B</text><circle cx="422.0" cy="516.0" r="4" fill="var(--muted)"/><text x="422.0" y="534.0" text-anchor="middle" class="b">C</text><line x1="502" y1="464" x2="552" y2="464" stroke="var(--muted)" stroke-width="2" marker-end="url(#opar)"/><text x="672" y="400" text-anchor="middle" class="nt">after</text><line x1="620.0" y1="412.0" x2="672.0" y2="412.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="412.0" x2="724.0" y2="412.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="516.0" x2="672.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="516.0" x2="724.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="412.0" x2="620.0" y2="464.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="464.0" x2="620.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="412.0" x2="724.0" y2="464.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="464.0" x2="724.0" y2="516.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="464.0" x2="724.0" y2="464.0" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><line x1="620.0" y1="464.0" x2="672.0" y2="516.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><circle cx="620.0" cy="412.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="412.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="412.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="516.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="516.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="516.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="464.0" r="6" fill="var(--ink)"/><text x="608.0" y="468.0" text-anchor="middle" class="b">A</text><circle cx="724.0" cy="464.0" r="6" fill="var(--ink)"/><text x="736.0" y="468.0" text-anchor="middle" class="b">B</text><circle cx="672.0" cy="516.0" r="6" fill="var(--ink)"/><text x="672.0" y="534.0" text-anchor="middle" class="b">C</text><rect x="8" y="548" width="844" height="158" rx="8" fill="none" stroke="var(--line)"/><text x="24" y="574" class="b" style="font-size:15px">4  collapse</text><text x="24" y="594" class="nt">used when the member is: short (< 1.5 m), or in range</text><text x="24" y="612" class="nt">−1 member, −1 node</text><text x="24" y="636">Merge the two ends: B disappears and its</text><text x="24" y="651">members are re-attached to A (a support</text><text x="24" y="666">is always the node kept). B's load moves</text><text x="24" y="681">to A. A member that would duplicate an</text><text x="24" y="696">existing one is dropped, not doubled.</text><text x="422" y="568" text-anchor="middle" class="nt">before</text><line x1="370.0" y1="580.0" x2="422.0" y2="580.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="580.0" x2="474.0" y2="580.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="684.0" x2="422.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="684.0" x2="474.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="580.0" x2="370.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="632.0" x2="370.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="580.0" x2="474.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="632.0" x2="474.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="632.0" x2="422.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="580.0" x2="422.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="684.0" x2="422.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="445.4" y1="632.0" x2="474.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="445.4" y1="632.0" x2="474.0" y2="580.0" stroke="var(--muted)" stroke-width="2"/><line x1="445.4" y1="632.0" x2="474.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="632.0" x2="445.4" y2="632.0" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><circle cx="370.0" cy="580.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="580.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="580.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="684.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="684.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="684.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="632.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="632.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="632.0" r="6" fill="var(--ink)"/><text x="412.0" y="624.0" text-anchor="middle" class="b">A</text><circle cx="445.4" cy="632.0" r="6" fill="var(--ink)"/><text x="449.4" y="650.0" text-anchor="middle" class="b">B</text><line x1="502" y1="632" x2="552" y2="632" stroke="var(--muted)" stroke-width="2" marker-end="url(#opar)"/><text x="672" y="568" text-anchor="middle" class="nt">after</text><line x1="620.0" y1="580.0" x2="672.0" y2="580.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="580.0" x2="724.0" y2="580.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="684.0" x2="672.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="684.0" x2="724.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="580.0" x2="620.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="632.0" x2="620.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="580.0" x2="724.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="632.0" x2="724.0" y2="684.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="632.0" x2="672.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="580.0" x2="672.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="684.0" x2="672.0" y2="632.0" stroke="var(--muted)" stroke-width="2"/><line x1="695.4" y1="632.0" x2="724.0" y2="632.0" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><line x1="695.4" y1="632.0" x2="724.0" y2="580.0" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><line x1="695.4" y1="632.0" x2="724.0" y2="684.0" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><line x1="672.0" y1="632.0" x2="724.0" y2="632.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><line x1="672.0" y1="632.0" x2="724.0" y2="580.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><line x1="672.0" y1="632.0" x2="724.0" y2="684.0" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><circle cx="620.0" cy="580.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="580.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="580.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="684.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="684.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="684.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="632.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="632.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="632.0" r="6" fill="var(--ink)"/><text x="662.0" y="624.0" text-anchor="middle" class="b">A</text><circle cx="695.4" cy="632.0" r="6" fill="none" stroke="var(--muted)" stroke-dasharray="2 2"/><text x="699.4" y="650.0" text-anchor="middle" class="b">B</text><rect x="8" y="716" width="844" height="158" rx="8" fill="none" stroke="var(--line)"/><text x="24" y="742" class="b" style="font-size:15px">5  delete</text><text x="24" y="762" class="nt">used when the member is: short (< 1.5 m), or in range</text><text x="24" y="780" class="nt">−1 member</text><text x="24" y="804">Remove the member. A free node left with</text><text x="24" y="819">no member is removed too. The child is</text><text x="24" y="834">rejected if any free node is left with</text><text x="24" y="849">fewer than 2 members or the net falls</text><text x="24" y="864">apart.</text><text x="422" y="736" text-anchor="middle" class="nt">before</text><line x1="370.0" y1="748.0" x2="422.0" y2="748.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="748.0" x2="474.0" y2="748.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="852.0" x2="422.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="852.0" x2="474.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="748.0" x2="370.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="800.0" x2="370.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="748.0" x2="474.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="474.0" y1="800.0" x2="474.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="370.0" y1="800.0" x2="422.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="748.0" x2="422.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="852.0" x2="422.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="422.0" y1="800.0" x2="474.0" y2="800.0" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><circle cx="370.0" cy="748.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="748.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="748.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="852.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="852.0" r="4" fill="var(--muted)"/><circle cx="474.0" cy="852.0" r="4" fill="var(--muted)"/><circle cx="370.0" cy="800.0" r="4" fill="var(--muted)"/><circle cx="422.0" cy="800.0" r="6" fill="var(--ink)"/><text x="410.0" y="794.0" text-anchor="middle" class="b">A</text><circle cx="474.0" cy="800.0" r="6" fill="var(--ink)"/><text x="486.0" y="804.0" text-anchor="middle" class="b">B</text><line x1="502" y1="800" x2="552" y2="800" stroke="var(--muted)" stroke-width="2" marker-end="url(#opar)"/><text x="672" y="736" text-anchor="middle" class="nt">after</text><line x1="620.0" y1="748.0" x2="672.0" y2="748.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="748.0" x2="724.0" y2="748.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="852.0" x2="672.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="852.0" x2="724.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="748.0" x2="620.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="800.0" x2="620.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="748.0" x2="724.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="724.0" y1="800.0" x2="724.0" y2="852.0" stroke="var(--muted)" stroke-width="2"/><line x1="620.0" y1="800.0" x2="672.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="748.0" x2="672.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="852.0" x2="672.0" y2="800.0" stroke="var(--muted)" stroke-width="2"/><line x1="672.0" y1="800.0" x2="724.0" y2="800.0" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><circle cx="620.0" cy="748.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="748.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="748.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="852.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="852.0" r="4" fill="var(--muted)"/><circle cx="724.0" cy="852.0" r="4" fill="var(--muted)"/><circle cx="620.0" cy="800.0" r="4" fill="var(--muted)"/><circle cx="672.0" cy="800.0" r="4" fill="var(--muted)"/><text x="660.0" y="794.0" text-anchor="middle" class="b">A</text><circle cx="724.0" cy="800.0" r="4" fill="var(--muted)"/><text x="736.0" y="804.0" text-anchor="middle" class="b">B</text></svg><figcaption class="hint">Operators only change the graph (which nodes, which members). The positions shown are before the re-solve: after every operator FDM solves the whole net again with the same q, so all lengths shift, and the child is then checked (supports reached, one network, every free node with ≥ 2 members). The operator is drawn at random from those allowed for the picked member’s length. <b>Rewire and add, from v14:</b> C is a graph neighbour of B (rewire pivots the member one hop around A; add closes the triangle A–B–C), so every operator works on the topology alone and only FDM makes the 3D form. The menu “Rewire / add: new end C” switches back to the old rule (C among the 3 nodes nearest to A in the solved net).</figcaption></figure><figure class="flow"><svg viewBox="0 0 860 176" role="img" aria-label="Move support: a support slides one site along the boundary; the members that end there follow it."><rect x="8" y="8" width="844" height="160" rx="8" fill="none" stroke="var(--line)"/><text x="24" y="34" class="b" style="font-size:15px">6  move support</text><text x="24" y="54" class="nt">used when the member ends at a support (any length)</text><text x="24" y="72" class="nt">members ±0, supports ±0</text><text x="24" y="96">The support at the member's end slides one</text><text x="24" y="111">site along the boundary of the starting net</text><text x="24" y="126">(next boundary grid position, either way), if</text><text x="24" y="141">no support stands there. Its members go with</text><text x="24" y="156">it; the graph does not change.</text><text x="448" y="28" text-anchor="middle" class="nt">before</text><line x1="356" y1="140" x2="540" y2="140" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/><text x="544" y="144" class="nt">boundary</text><circle cx="370" cy="140" r="3" fill="none" stroke="var(--muted)"/><circle cx="422" cy="140" r="3" fill="none" stroke="var(--muted)"/><circle cx="474" cy="140" r="3" fill="none" stroke="var(--muted)"/><circle cx="526" cy="140" r="3" fill="none" stroke="var(--muted)"/><line x1="422" y1="60" x2="484" y2="84" stroke="var(--muted)" stroke-width="2"/><line x1="422" y1="60" x2="422" y2="140" stroke="var(--b2)" stroke-width="5" stroke-linecap="round"/><line x1="484" y1="84" x2="422" y2="140" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/><circle cx="422" cy="60" r="4" fill="var(--muted)"/><circle cx="484" cy="84" r="4" fill="var(--muted)"/><rect x="415" y="133" width="14" height="14" fill="var(--ink)"/><text x="422" y="126" text-anchor="middle" class="b">S</text><line x1="560" y1="100" x2="600" y2="100" stroke="var(--muted)" stroke-width="2" marker-end="url(#opar)"/><text x="698" y="28" text-anchor="middle" class="nt">after</text><line x1="606" y1="140" x2="790" y2="140" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/><text x="794" y="144" class="nt">boundary</text><circle cx="620" cy="140" r="3" fill="none" stroke="var(--muted)"/><circle cx="672" cy="140" r="3" fill="none" stroke="var(--muted)"/><circle cx="724" cy="140" r="3" fill="none" stroke="var(--muted)"/><circle cx="776" cy="140" r="3" fill="none" stroke="var(--muted)"/><line x1="672" y1="60" x2="734" y2="84" stroke="var(--muted)" stroke-width="2"/><rect x="666" y="134" width="12" height="12" fill="none" stroke="var(--muted)" stroke-dasharray="2 2"/><line x1="680" y1="156" x2="716" y2="156" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#opar)"/><line x1="672" y1="60" x2="724" y2="140" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><line x1="734" y1="84" x2="724" y2="140" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/><circle cx="672" cy="60" r="4" fill="var(--muted)"/><circle cx="734" cy="84" r="4" fill="var(--muted)"/><rect x="717" y="133" width="14" height="14" fill="var(--ok)"/><text x="724" y="126" text-anchor="middle" class="b">S</text></svg><figcaption class="hint">Picked member in magenta; S is the support. Sites are the boundary nodes of the starting net in order around its edge, so a support can only stand where the input net had an edge node. The search picks this operator like any other, so a support moves when a member at it is costly.</figcaption></figure></details><!--/OPS-->
+  <details class="card" id="method"><summary>Method and references</summary><div class="hint method" style="margin-top:8px">
+    <p><b>Form finding.</b> Force density method [1]: one force density q for every member; the node positions solve D·x = P. Load = self-weight of the stock section, half to each end node, re-solved until it settles. q is set once so the starting net has the target rise.</p>
+    <p><b>Fitness = Σ cost ÷ Σ L</b>, lower is better. A member of length L is cut from the shortest piece B ≥ L; its cost is the offcut B − L. This is the trim loss of the one-dimensional cutting-stock problem [2], with one member per piece (no nesting of two short members in one piece yet). Waste ÷ member length and the usual trim-loss ratio waste ÷ stock bought rank designs identically (one is f, the other f / (1 + f)). A member longer than the longest piece cannot be built; it costs the longest piece plus 10 × the excess, a static penalty [3].</p>
+    <p><b>Design rules v9</b> (since v25 fixed on, with no menu: only the minimum angle has a control; v8 = all off, still in web/versions/v8_explainer). Offcut alone rewarded two artefacts: long members split into chains of 4–7 pieces joined end to end, and small clusters of members leaving one node almost on top of each other. Three changes:</p>
+    <ul>
+      <li><b>Joint cost.</b> Every free node is a steel joint, so the fitness becomes (Σ offcut + c_j · joints) ÷ Σ L with c_j = 0.3 m of timber per joint. A split is no longer free. (On its own this does not remove chains: with 2.5 m stock and a 12 m span most joints are unavoidable.)</li>
+      <li><b>Unbraced chains (fixed at 1 from v24: no free node with only 2 members, every joint braced; v9–v23 allowed 3).</b> With one q and vertical load only, the plan of the net solves to the barycentric (Tutte) drawing: each free node sits at the average plan position of its neighbours [11]. A node with only two members therefore lies on the straight line between them in plan; it only bends in elevation. A chain is a run of members through such nodes. A child with a longer chain is rejected.</li>
+      <li><b>Joint cost dropped (v19).</b> Once chains were capped at 3, the joint cost no longer changed the member or joint count (within ±2, 5 seeds × 4000 on four nets) and the offcut was equal or lower without it on three of the four. The fitness is now offcut only, plus the length-range cost when a min / max member length is set: (Σ cost + Σ range cost) ÷ Σ L. The v9 preset keeps c_j = 0.3 m for comparison.</li>
+      <li><b>No overlaps in the topology diagram</b> (from v18; always on from v25). The diagram the operators edit (2D, before FDM) must stay a clean planar drawing: no two members crossing or lying on top of each other, no member running through a node that is not its end, no two nodes on one spot. Checked before FDM, so a rejected child costs almost nothing. The start grid is clean, so the rule keeps it clean. With it, move support hands a support over to the node already standing on the next boundary site.</li>
+      <li><b>Minimum angle 20°.</b> Two members leaving one node at less than 20° (3D) are rejected; this is what showed as members lying almost on top of each other. Also checked: <b>no crossings in plan</b> (by Tutte's theorem a planar, 3-connected graph with a convex boundary cannot cross; the check is a guard for nets that are not).</li>
+    </ul>
+    <p>The starting nets already break some rules (the corner grid has 4 sharp pairs, the irregular net 11), so the rule is: a child may not have more violations of any one kind than its parent. Price, 4 seeds × 4000 attempts (annealing): offcut ÷ length rises from 0.102 to 0.127 (grid) and 0.101 to 0.143 (irregular); longest chain falls from 4–5 to 3; sharp pairs fall from 10–14 to about 4 (the start level). A limit of 2 cut the chains further but tripled the offcut and left over-long members.</p>
+    <p><b>Which member to mutate.</b> Fitness-proportionate (roulette-wheel) selection [4] on member cost, with power scaling cost<sup>k</sup> [4] and a small floor ε (5 % of the mean): P<sub>i</sub> = (cost<sub>i</sub><sup>k</sup> + ε) ÷ Σ. k = 0 is uniform, k = 1 proportional, large k almost always the worst member. The operator is drawn uniformly from those allowed for the member: over-long → split / rewire / add; shorter than the smallest piece → collapse / delete; else any.</p>
+    <p><b>Which designs to keep.</b> Greedy (1+1): one design, a child replaces it only if not worse (random-mutation hill climbing, the (1+1) evolution strategy with elitist selection [6]). Annealing (1+1): a worse child is kept with probability exp(−Δ/T), the Metropolis rule [5, 7]; T<sub>0</sub> is set so the median worsening of 200 trial mutations is accepted with p<sub>0</sub> = 0.2 [8], then T falls geometrically to T<sub>0</sub>/1000 [5]. (μ+λ): 10 parents, 40 children, the best 10 of all 50 survive [6]. Every mode gets the same number of mutation attempts.</p>
+    <p><b>Member check.</b> Buckling of a pin-ended square C24 strut, EN 1995-1-1 §6.3.2 [9], material values EN 338 [10]: N<sub>Rd</sub> = k<sub>c</sub>·f<sub>c,0,d</sub>·A ≥ 1.35·q·L. Global stability is left to a separate analysis of the final designs.</p>
+    <p class="hint">Since v20 the Starting net menu has only the square grid (span, nodes per side, supports) and the 12 m corner preset. Results below that mention the irregular net were run before that.</p><div id="kres"><p><b>Effect of k under the v25 rules</b> (experiments/k_compare.cjs → k_compare_v25.json: 3 seeds × 4000 attempts, the page defaults with the fixed rules, mean fitness ± sd, lower is better, best k per row in bold). These set the suggested k (grey in the k field): annealing 1, greedy 0, (μ+λ) 0. Three seeds only, so treat them as provisional; the 12 m corner net is dominated by 8 over-long members at every k.</p><div class="scroll"><table><thead><tr><th>Net</th><th>Algorithm</th><th class="num">k = 0</th><th class="num">k = 1</th><th class="num">k = 2</th><th class="num">k = 4</th></tr></thead><tbody><tr><td>12 m, 7 nodes, 4 corners (rise 4 m)</td><td>anneal (1+1)</td><td class="num"><b>1.009 ± 0.026</b></td><td class="num">1.065 ± 0.038</td><td class="num">1.088 ± 0.058</td><td class="num">1.116 ± 0.062</td></tr><tr><td>12 m, 7 nodes, 4 corners (rise 4 m)</td><td>greedy (1+1)</td><td class="num"><b>0.985 ± 0.047</b></td><td class="num">1.080 ± 0.041</td><td class="num">1.112 ± 0.005</td><td class="num">1.139 ± 0.045</td></tr><tr><td>12 m, 7 nodes, 4 corners (rise 4 m)</td><td>(μ+λ)</td><td class="num"><b>0.976 ± 0.017</b></td><td class="num">1.114 ± 0.020</td><td class="num">1.184 ± 0.024</td><td class="num">1.206 ± 0.034</td></tr><tr><td>8 m, 6 nodes, 8 supports (rise 2.7 m)</td><td>anneal (1+1)</td><td class="num">0.133 ± 0.016</td><td class="num"><b>0.113 ± 0.014</b></td><td class="num">0.154 ± 0.040</td><td class="num">0.136 ± 0.041</td></tr><tr><td>8 m, 6 nodes, 8 supports (rise 2.7 m)</td><td>greedy (1+1)</td><td class="num"><b>0.119 ± 0.011</b></td><td class="num">0.122 ± 0.007</td><td class="num">0.145 ± 0.031</td><td class="num">0.134 ± 0.007</td></tr><tr><td>8 m, 6 nodes, 8 supports (rise 2.7 m)</td><td>(μ+λ)</td><td class="num"><b>0.110 ± 0.005</b></td><td class="num">0.111 ± 0.004</td><td class="num">0.116 ± 0.002</td><td class="num">0.123 ± 0.007</td></tr></tbody></table></div><p>The older results below are from v8 (offcut only, no design rules).</p><p><b>Effect of k</b> (experiments/k_compare.cjs: 6 seeds × 6000 attempts each, mean fitness ± standard deviation, lower is better; best k per row in bold):</p><div class="scroll"><table><tr><th>Net</th><th>Selection</th><th>k = 0</th><th>k = 1</th><th>k = 2</th><th>k = 10</th></tr><tr><td>Corner grid</td><td>Annealing (1+1)</td><td class="num">0.102 ± 0.012</td><td class="num"><b>0.098 ± 0.007</b></td><td class="num">0.103 ± 0.009</td><td class="num">0.128 ± 0.043</td></tr><tr><td>Corner grid</td><td>(μ+λ)</td><td class="num"><b>0.103 ± 0.014</b></td><td class="num">0.104 ± 0.002</td><td class="num">0.113 ± 0.007</td><td class="num">0.119 ± 0.012</td></tr><tr><td>Corner grid</td><td>Greedy (1+1)</td><td class="num">0.142 ± 0.020</td><td class="num">0.124 ± 0.018</td><td class="num">0.125 ± 0.016</td><td class="num"><b>0.114 ± 0.020</b></td></tr><tr><td>Irregular</td><td>Annealing (1+1)</td><td class="num"><b>0.093 ± 0.012</b></td><td class="num">0.095 ± 0.008</td><td class="num">0.112 ± 0.029</td><td class="num">0.139 ± 0.037</td></tr><tr><td>Irregular</td><td>(μ+λ)</td><td class="num"><b>0.097 ± 0.010</b></td><td class="num">0.103 ± 0.018</td><td class="num">0.104 ± 0.012</td><td class="num">0.146 ± 0.065</td></tr><tr><td>Irregular</td><td>Greedy (1+1)</td><td class="num">0.134 ± 0.021</td><td class="num">0.121 ± 0.018</td><td class="num">0.133 ± 0.012</td><td class="num"><b>0.121 ± 0.007</b></td></tr></table></div><p>k = 0 and k = 1 are within one standard deviation of each other; k = 2 is slightly worse; k = 10 makes annealing and (μ+λ) worse and much less consistent. Only greedy is not hurt by large k, and greedy is the weakest mode. Default kept at k = 1.</p></div>
+    <ol class="refs">
+      <li>Schek, H.-J. (1974). The force density method for form finding and computation of general networks. <i>Computer Methods in Applied Mechanics and Engineering</i> 3(1), 115–134.</li>
+      <li>Gilmore, P. C. &amp; Gomory, R. E. (1961). A linear programming approach to the cutting-stock problem. <i>Operations Research</i> 9(6), 849–859.</li>
+      <li>Coello Coello, C. A. (2002). Theoretical and numerical constraint-handling techniques used with evolutionary algorithms: a survey of the state of the art. <i>Computer Methods in Applied Mechanics and Engineering</i> 191(11–12), 1245–1287.</li>
+      <li>Goldberg, D. E. (1989). <i>Genetic Algorithms in Search, Optimization and Machine Learning</i>. Addison-Wesley. (Roulette-wheel selection, ch. 1; fitness scaling incl. power-law scaling, ch. 3–4.)</li>
+      <li>Kirkpatrick, S., Gelatt, C. D. &amp; Vecchi, M. P. (1983). Optimization by simulated annealing. <i>Science</i> 220(4598), 671–680.</li>
+      <li>Beyer, H.-G. &amp; Schwefel, H.-P. (2002). Evolution strategies – a comprehensive introduction. <i>Natural Computing</i> 1(1), 3–52.</li>
+      <li>Metropolis, N., Rosenbluth, A. W., Rosenbluth, M. N., Teller, A. H. &amp; Teller, E. (1953). Equation of state calculations by fast computing machines. <i>Journal of Chemical Physics</i> 21(6), 1087–1092.</li>
+      <li>Ben-Ameur, W. (2004). Computing the initial temperature of simulated annealing. <i>Computational Optimization and Applications</i> 29(3), 369–385.</li>
+      <li>EN 1995-1-1:2004 Eurocode 5: Design of timber structures – Part 1-1: General – Common rules and rules for buildings, §6.3.2.</li>
+      <li>EN 338:2016 Structural timber – Strength classes.</li>
+      <li>Tutte, W. T. (1963). How to draw a graph. <i>Proceedings of the London Mathematical Society</i>, s3-13(1), 743–767. (Barycentric embedding; a planar 3-connected graph with its outer face fixed convex draws without crossings.)</li>
+    </ol></div></details>
+</main>
+</div>
+<script src="engine.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+// Stock bucket explorer: runs web/engine.js in the page and replays every mutation attempt in 3D.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+{
+const F = window.FDM, $ = (id) => document.getElementById(id);
+const OPS_ALL = ["split", "rewire", "add", "collapse", "delete", "move_support"];
+const opName = (o) => o.replace("_", " ");
+const OP_TEXT = {
+  split: "A–B becomes A–N–B with a new free node N; FDM places N.",
+  rewire: "Keep one end A, move the other end from B to a node C it is not yet joined to.",
+  add: "Brace: a new member from one end A to a node C it is not yet joined to, so more members share the force.",
+  collapse: "Merge the two end nodes into one; a support is always the node kept.",
+  delete: "Remove the member, and any free node left with no member.",
+  move_support: "The member ends at a support: move that support one step along the boundary of the starting net (to the next boundary grid position, either way), if no support stands there. If a node already stands there (and the topology diagram must stay free of overlaps), the support is handed over: that node becomes the support and the old one a free node. Otherwise the support slides there with its members. The support count is fixed.",
+};
+const DIR_TEXT = { long: "longer than the longest piece", short: "shorter than the smallest bucket", mid: "inside the bucket range" };
+const probe = document.body.appendChild(document.createElement("i")); probe.hidden = true;
+const css = (v) => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };   // resolves light-dark() to rgb()
+const f3 = (x) => (x == null || !isFinite(x) ? "–" : Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(3));
+const f2 = (x) => x.toFixed(2);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------------------------------------------------------------- controls
+for (const [k, n] of Object.entries(F.NETS)) $("net").insertAdjacentHTML("beforeend", `<option value="${k}">${esc(n.label)}</option>`);
+function netNote() {
+  const custom = $("net").value === "custom";
+  for (const id of ["span", "nside", "sups"]) $(id).disabled = !custom;
+  if (!custom) { $("netnote").textContent = "Span, nodes and supports apply to the square grid only."; return; }
+  const n = Math.max(3, Math.round(num("nside", 7))), span = num("span", 12), cell = span / (n - 1);
+  $("netnote").textContent = `${n}×${n} nodes = ${n - 1}×${n - 1} cells of ${cell.toFixed(2)} m` +
+    (cell > 2.5 ? " (longer than the longest stock piece)" : "") + `. Rise to span: ${riseOn() ? "1 : " + (span / num("rise", 4)).toFixed(1) : "– (q given)"} (span ÷ 3 = ${(span / 3).toFixed(1)} m rise is the 12 m / 4 m ratio).`;
+}
+for (const id of ["net", "span", "nside", "sups", "rise", "formBy"]) { $(id).addEventListener("input", netNote); $(id).addEventListener("change", netNote); }
+// Load is fixed to stock self-weight (v27); the form is set by a target rise or a given q
+const riseOn = () => $("formBy").value === "rise";
+function loadNote() {
+  for (const e of document.querySelectorAll(".formRise")) e.hidden = !riseOn();
+  for (const e of document.querySelectorAll(".formQ")) e.hidden = riseOn();
+  netNote();
+}
+$("formBy").addEventListener("change", loadNote);
+// Score exponent k: blank = the suggested k for the algorithm (shown grey)
+function kNote() {
+  const sk = F.SUGGESTED_K[$("sel").value]; $("k").placeholder = String(sk);
+  $("knote").textContent = `k shapes the member pick, P ∝ cost^k (0 = uniform). Blank = suggested k = ${sk} for ${$("sel").selectedOptions[0].text}.`;
+}
+function lenNote() {
+  const on = num("minlen", 0) > 0 || num("maxlen", 0) > 0;
+  $("lennote").innerHTML = "Lengths after FDM. " + (on
+    ? "<b>Range on:</b> fitness = (Σ offcut + Σ range cost) ÷ Σ L, where a member outside the range costs 10 × the distance outside (m); it is sent to collapse / delete (too short) or split / rewire / add (too long)."
+    : "Blank = off: fitness = Σ offcut ÷ Σ L.");
+}
+for (const id of ["minlen", "maxlen"]) $(id).addEventListener("input", lenNote);
+$("ops").innerHTML = OPS_ALL.map((o) => `<label><input type="checkbox" value="${o}" checked>${opName(o)}</label>`).join("");
+const num = (id, d) => { const v = $(id).value.trim(); return v === "" ? d : +v; };
+
+function readSettings() {
+  const on = [...$("ops").querySelectorAll("input:checked")].map((i) => i.value);
+  if (!on.length) throw new Error("Tick at least one operator.");
+  const pick = (want) => { const l = want.filter((o) => on.includes(o)); return l.length ? l : on; };
+  const buckets = $("buckets").value.split(/[,;\s]+/).map(Number).filter((x) => x > 0);
+  if (!buckets.length) throw new Error("Enter at least one bucket length.");
+  const sel = $("sel").value, iters = Math.max(40, num("iters", 4000));
+  return {
+    net: $("net").value, q0: num("q0", 1), load: -0.5 /* only the first guess for the self-weight loop; kept so runs match v26 */,
+    netOpts: { span: num("span", 12), n: num("nside", 7), supports: $("sups").value },
+    cfg: { fitness: "buckets", buckets, load_mode: "stock" /* fixed (v27) */,
+      rho: num("rho", 420), rise_target: riseOn() ? num("rise", 4) : null,
+      section_min: num("secmin", 45), sections: null /* one section for every bucket */, joint_max: 0,
+      selection: sel, iterations: iters, generations: Math.max(1, Math.round(iters / 40)), pop_size: 10, children_per_parent: 4,
+      seed: num("seed", 0), p0: num("p0", 0.2), T_end_ratio: num("tend", 1e-3), k: num("k", F.SUGGESTED_K[sel]),
+      min_members: null, max_members: "auto" /* fixed: at most 2× the starting count */, 
+      long_ops: pick(["split", "rewire", "add", "move_support"]), short_ops: pick(["collapse", "delete", "move_support"]), mid_ops: on,
+      min_length: num("minlen", 0), max_length: num("maxlen", 0), min_angle: num("minang", 0),
+      ...F.FIXED /* no control: graph rewire / add, no overlaps in the topology diagram, max chain 1, min degree 2, no plan crossings, no joint cost */ },
+  };
+}
+
+// ---------------------------------------------------------------- three.js
+const cv = $("cv"), vw = $("vw");
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, cv);
+controls.enableDamping = false;
+const scenes = [new THREE.Scene(), new THREE.Scene()], groups = [new THREE.Group(), new THREE.Group()];
+for (let s = 0; s < 2; s++) {
+  scenes[s].add(groups[s]);
+  scenes[s].add(new THREE.HemisphereLight(0xffffff, 0x8a929c, 2.2));
+  const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(3, -5, 8); scenes[s].add(d);
+}
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 10), SPH = new THREE.SphereGeometry(1, 12, 8), BOX = new THREE.BoxGeometry(1, 1, 1);
+const matCache = new Map();
+function mat(color, opacity = 1) {
+  const key = color + "|" + opacity;
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }));
+  return matCache.get(key);
+}
+const UP = new THREE.Vector3(0, 1, 0);
+function rod(group, p, q, r, material, data) {
+  const a = new THREE.Vector3(...p), b = new THREE.Vector3(...q), d = b.clone().sub(a), len = d.length();
+  if (len < 1e-9) return;
+  const m = new THREE.Mesh(CYL, material);
+  m.scale.set(r, len, r); m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(UP, d.normalize()); if (data) m.userData = data;
+  group.add(m);
+}
+function dot(group, p, r, material, geo = SPH) { const m = new THREE.Mesh(geo, material); m.position.set(...p); m.scale.setScalar(r); group.add(m); }
+
+let layout = { W: 1, H: 1, views: [] };
+function resize() {
+  const W = vw.clientWidth, H = vw.clientHeight; renderer.setSize(W, H, false);
+  const side = W >= 640;
+  layout = { W, H, side: false, views: [[0, 0, W, H]] };   // v28: one 3D view, the net after the attempt
+  render();
+}
+function render() {
+  renderer.setScissorTest(true); renderer.setClearColor(0x000000, 0);
+  layout.views.forEach(([x, y, w, h], s) => {
+    const yb = layout.H - y - h;
+    renderer.setViewport(x, yb, w, h); renderer.setScissor(x, yb, w, h);
+    camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.render(scenes[shown3D], camera);
+  });
+}
+controls.addEventListener("change", render);
+new ResizeObserver(resize).observe(vw);
+
+// ---------------------------------------------------------------- state
+let shown3D = 0;   // which scene the 3D view shows: 0 = parent, 1 = child
+let R = null, list = [], pos = 0, RAD = 0.03, costScale = 1, bestAttempt = 0, timer = null;
+const bucketCol = () => [css("--b0"), css("--b1"), css("--b2"), css("--b3"), css("--b4")];
+// FDM solves the hanging net (loads down, members in tension). Flipped, it is the pavilion:
+// the same geometry mirrored in z, members in compression. Lengths are identical either way.
+// Always shown as the pavilion, and members always at real size (the stock section): fixed, no control.
+const PAVILION = true, THICK = "stock";
+const V = (p) => (PAVILION ? [p[0], p[1], -p[2]] : p);
+// Member thickness. With one q, the member force is F = q·L. Sized for strength (A = F/σ) the
+// area is proportional to L: twice as long, twice the area. Sized for buckling of a square
+// section (π²E·A²/12 / L² ≥ F) the area grows as √F·L, i.e. L^1.5. Area is relative to a member
+// of the middle bucket length with the largest q, drawn at 1.4×RAD; radius = √area, no clamping.
+const relArea = (topo, ev, i) => {
+  const Lr = R.cfg.buckets[R.cfg.buckets.length >> 1], qr = Math.max(...topo.q), L = ev.lengths[i], F = topo.q[i] * L;
+  return THICK === "buckle" ? Math.sqrt(F / (qr * Lr)) * (L / Lr) : F / (qr * Lr);
+};
+const radius = (topo, ev, i) => {
+  const m = THICK;
+  if (m === "even" || (m === "stock" && !R.cfg.sections)) return RAD;
+  if (m === "stock") return R.cfg.sections[ev.stock[i].b] / 2000;   // true size: a 45 mm pipe (diameter in mm -> radius in m)
+  return RAD * 1.4 * Math.sqrt(relArea(topo, ev, i));
+};
+const ekey = (t, [a, b]) => { const u = t.uid[a], v = t.uid[b]; return u < v ? u + "-" + v : v + "-" + u; };
+
+function memberColor(ev, i, mode, P) {
+  const o = ev.stock[i];
+  if (mode === "bucket") return o.kind === "over" ? css("--over") : bucketCol()[o.b % 5];
+  const t = mode === "cost" ? Math.min(1, o.cost / costScale) : Math.min(1, P[i] * P.length / 4);
+  const c = new THREE.Color(mode === "cost" ? "#d6dbe1" : "#e3dcf5").lerp(new THREE.Color(mode === "cost" ? css("--over") : "#4b17a8"), t);
+  return "#" + c.getHexString();
+}
+
+// The marks of one attempt (F.mutationDiff + colour), drawn on whichever state is shown. Positions
+// are looked up by node uid in that state; a member or node the state does not have is not drawn
+// in 3D (its solved position would come from another solve).
+function uidPos(topo, P) { const m = new Map(); topo.uid.forEach((u, j) => m.set(u, P[j])); return m; }
+function marks3D(g, topo, P, M) {
+  const at = uidPos(topo, P), both = ([u, v]) => at.has(u) && at.has(v);
+  const has = new Set(topo.edges.map((e) => ekey(topo, e)));
+  // a proposed node the shown net does not have (split on a rejected / invalid child): drawn at the
+  // mean of its already-placed neighbours along the proposed members (a split: the member's midpoint)
+  for (const u of M.newNodes) if (!at.has(u)) {
+    const nb = M.fresh.filter((k) => k.includes(u)).map((k) => k[0] === u ? k[1] : k[0]).filter((v) => at.has(v));
+    if (nb.length) at.set(u, [0, 1, 2].map((c) => nb.reduce((s, v) => s + at.get(v)[c], 0) / nb.length));
+  }
+  const dashed = (p, q, col) => { const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...p), new THREE.Vector3(...q)]);
+    const l = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: col, dashSize: RAD * 6, gapSize: RAD * 4 })); l.computeLineDistances(); g.add(l); };
+  if (both(M.pick)) rod(g, at.get(M.pick[0]), at.get(M.pick[1]), RAD * 5, mat(css("--ink"), 0.25));
+  for (const k of M.fresh) if (both(k)) {
+    rod(g, at.get(k[0]), at.get(k[1]), RAD * 4.2, mat(M.col, 0.45));
+    if (!has.has(k[0] + "-" + k[1])) rod(g, at.get(k[0]), at.get(k[1]), RAD * 1.6, mat(M.col));   // proposed, not built: solid core
+  }
+  for (const k of M.removed) if (both(k)) dashed(at.get(k[0]), at.get(k[1]), M.col);
+  for (const u of M.newNodes) if (at.has(u)) dot(g, at.get(u), RAD * 3.2, mat(M.col));
+  for (const u of M.supportsOn.concat(M.slid)) if (at.has(u)) dot(g, at.get(u), RAD * 7, mat(M.col), BOX);
+  for (const u of M.supportsOff) if (at.has(u)) dot(g, at.get(u), RAD * 7, mat(M.col, 0.35), BOX);
+}
+function drawNet(s, st, opt) {
+  const g = groups[s]; g.clear();
+  const { topo, ev } = st, P = ev.positions.map(V), mode = $("cmode").value, fx = new Set(topo.fixed);
+  const probs = opt.P || F.memberProbabilities(ev.score, R.cfg.k, R.cfg.eps_frac);
+  topo.edges.forEach((e, i) => {
+    const [a, b] = e, k = ekey(topo, e), lit = !opt.hl || opt.hl(ev, i);
+    rod(g, P[a], P[b], radius(topo, ev, i) * (opt.hl && lit ? 1.6 : 1), mat(memberColor(ev, i, mode, probs), lit ? 1 : 0.12), { s, i });
+    if (ev.stock[i].kind === "joint") dot(g, P[a].map((x, c) => 0.5 * (x + P[b][c])), RAD * 1.9, mat(css("--ink")));
+  });
+  P.forEach((p, j) => {
+    if (fx.has(j)) dot(g, p, RAD * 5, mat(css("--ink")), BOX);
+    else dot(g, p, THICK === "stock" && R.cfg.sections ? 0.035 : RAD * 1.5, mat(css("--muted")));
+  });
+  if (opt.marks) marks3D(g, topo, P, opt.marks);
+}
+
+function fitCamera() {
+  const box = new THREE.Box3();
+  for (const st of [R.start, R.best]) for (const p of st.ev.positions.map(V)) box.expandByPoint(new THREE.Vector3(...p));
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
+  RAD = r * 0.006; controls.target.copy(c);
+  camera.position.copy(c).add(new THREE.Vector3(-0.55, -1.25, 0.7).normalize().multiplyScalar(r * (layout.side ? 3.1 : 2.6)));
+  camera.near = r / 100; camera.far = r * 50; controls.update();
+}
+
+// ---------------------------------------------------------------- run
+function runSearch() {
+  stop();
+  let S; try { S = readSettings(); } catch (e) { $("runinfo").textContent = e.message; return; }
+  const t0 = performance.now();
+  try { R = F.run(F.NETS[S.net].make(S.q0, S.load, S.netOpts), S.cfg); }
+  catch (e) { $("runinfo").textContent = e.message; R = null; return; }
+  const ms = performance.now() - t0, cl = F.cutList(R.best.ev, R.cfg);
+  costScale = Math.max(0.2, ...R.start.ev.stock.map((o) => o.cost)) * 0.6;
+  bestAttempt = Math.max(0, R.attempts.findIndex((a) => a.child === R.best.id));
+  $("runinfo").innerHTML = `${R.attempts.length} attempts in ${(ms / 1000).toFixed(2)} s. Fitness <b class="num">${f3(R.start.ev.fitness)} → ${f3(R.best.ev.fitness)}</b>; ` +
+    `${R.best.topo.edges.length} members` + (R.cfg.min_members != null ? ` (min ${R.cfg.min_members})` : "") + `, waste ${cl.wastePct.toFixed(1)} %, ${cl.over} over-long.` +
+    (R.cfg.planar_topology ? "" : ` ${F.layoutOverlaps(R.best.topo)} overlaps in the topology diagram.`) + ` Shortest ${f2(Math.min(...R.best.ev.lengths))} m, longest ${f2(Math.max(...R.best.ev.lengths))} m. Offcut ÷ length ${f3(R.best.ev.offcut)}, ${R.best.ev.joints} joints, longest unbraced chain ${Math.max(...F.chainsOf(R.best.topo).map((c) => c.length))}.` + (R.T0 != null ? ` Start T = ${R.T0.toPrecision(3)}.` : "") +
+    (R.cfg.load_mode === "stock" ? `<br>Stock: ${R.cfg.buckets.map((b, k) => `${b} m → ${R.cfg.sections[k]}×${R.cfg.sections[k]} mm`).join(", ")}. ` +
+      `q = <b class="num">${Math.max(...R.start.topo.q).toFixed(1)} N/m</b>` + (R.cfg.rise_target != null ? ` (gives the ${R.cfg.rise_target} m rise)` : "") +
+      `. Buckling use of the best design: max <b class="num">${(100 * R.best.ev.utilMax).toFixed(1)} %</b> (Eurocode 5, C24, ×1.35 load factor).` : "") +
+    (R.cfg.load_mode === "sized" ? `<br>Self-weight: κ = ${R.cfg.kappa.toPrecision(3)} /m. ` + (R.cfg.rise_target != null
+      ? `A ${R.cfg.rise_target} m rise needs the members to work at σ = <b class="num">${(R.cfg.sigma_work * 1000).toPrecision(3)} kPa</b>, ${(R.cfg.sigma / R.cfg.sigma_work).toFixed(0)}× below the allowable ${R.cfg.sigma} MPa: strength never governs, buckling and minimum section do.`
+      : `At σ = ${R.cfg.sigma} MPa the start net rises only ${(F.rise(R.start.ev.positions) * 100).toFixed(1)} cm.`) : "");
+  legend(); fitCamera(); planBox = null; buildList(); setPos(0); opsTable();
+}
+
+function buildList() {
+  const f = $("filter").value;
+  list = R.attempts.map((a, i) => i).filter((i) => f === "all" || (f === "acc" ? R.attempts[i].accepted : R.attempts[i].child != null));
+  if (!list.length) list = [0];
+  $("slider").max = list.length - 1;
+}
+function setPos(p) { pos = Math.max(0, Math.min(list.length - 1, p)); $("slider").value = pos; show(list[pos]); }
+function nearest(idx) { let b = 0; list.forEach((v, j) => { if (Math.abs(v - idx) < Math.abs(list[b] - idx)) b = j; }); return b; }
+
+// ---------------------------------------------------------------- one attempt
+function show(idx) {
+  const a = R.attempts[idx], par = R.states[a.parent], ch = a.child != null ? R.states[a.child] : null, cfg = R.cfg;
+  const pk = new Set(par.topo.edges.map((e) => ekey(par.topo, e)));
+  draw3D(idx, null);
+
+  const chip = a.child == null ? `<span class="chip c-warn">${a.status}</span>` : a.accepted ? `<span class="chip c-ok">accepted</span>` : `<span class="chip c-bad">rejected</span>`;
+  $("count").textContent = `${idx + 1} / ${R.attempts.length}`;
+  $("status").innerHTML = chip + (a.gen ? ` <span class="hint">generation ${a.gen}</span>` : "");
+  const res = shown3D === 1 ? ch : par;
+  $("tagP").innerHTML = `<b>3D structure after FDM</b> · fitness <span class="num">${f3(res.ev.fitness)}</span> · ${res.topo.edges.length} members`;
+
+  hist(par, ch); cutTable(ch || par, ch ? "child" : "parent"); fitChart(idx);
+}
+
+// One attempt in both views, from one set of marks (F.mutationDiff), so the 2D topology and the 3D
+// structure always mark the same picked member and the same changes.
+//   3D: the net after the attempt: the child if accepted, else the parent.
+//   2D, "show the mutation" on: the child's topology (the parent's if no child was made), with the
+//       picked member shaded and the changes in green (accepted) or red (rejected / invalid). An
+//       invalid attempt draws its proposed topology (a.proposal, kept by the engine) the same way, so
+//       the member an invalid add / rewire / split tried to make is shown; members the drawn net does
+//       not have are drawn solid in the verdict colour, in both views.
+//   2D, off: the same net as the 3D view, plain.
+// hl: optional (ev, i) => bool from the histogram hover; members it rejects are faded, no marks.
+function draw3D(idx, hl) {
+  const a = R.attempts[idx], par = R.states[a.parent], ch = a.child != null ? R.states[a.child] : null;
+  shown3D = ch && a.accepted ? 1 : 0;
+  const res = shown3D ? ch : par;
+  const prop = ch ? ch.topo : a.proposal || null;   // the child, or the proposed topology of an invalid attempt
+  const M = Object.assign(F.mutationDiff(par.topo, prop, a.target), { col: a.accepted ? css("--ok") : css("--bad") });
+  const mut = $("showMut").checked && !hl, o3 = hl ? { hl } : mut ? { marks: M } : {};
+  if (shown3D) { groups[0].clear(); drawNet(1, ch, o3); }
+  else { groups[1].clear(); drawNet(0, par, Object.assign({ P: a.P }, o3)); }
+  drawPlan($("planP"), mut ? ch || par : res, hl ? { hl } : mut ? { marks: M, other: ch ? par : prop ? { topo: prop } : null } : {});
+  const verdict = a.accepted ? `<span class="c-ok">accepted</span>` : a.child != null ? `<span class="c-bad">rejected: ${R.cfg.selection === "plus" ? `not in the best ${R.cfg.pop_size} of parents + children (Δ = ${f3(a.delta)})` : R.cfg.selection === "greedy" ? `worse fitness (Δ = +${f3(a.delta)}), greedy keeps no worse child` : `worse fitness (Δ = +${f3(a.delta)}), annealing draw p = ${(100 * a.pacc).toFixed(1)} % said no`}</span>` : `<span class="c-bad">${esc(a.status)}: ${esc(a.reason || "")}</span>`;
+  $("planNote").innerHTML = `Attempted mutation: ${opName(a.op)} on member ${a.target}<br>${verdict}`;
+  render();
+}
+
+// Plan view: x–y of the solved positions (the same in hanging and pavilion form). One frame for
+// the whole run (start + best + supports), so nodes moving between attempts are visible.
+// "topo": each node's place in the graph before FDM. Starting nodes sit on the input grid; a split
+// puts its new node midway between the two ends there; collapse keeps the surviving node's place.
+// FDM never reads these for free nodes, so this is the pure topology the operators edit.
+let planBox = null;
+const planPts = (st) => st.topo.xyz;   // v28: always the topology before FDM
+function planFrame() {
+  const pts = [];
+  for (const st of [R.start, R.best]) for (const p of planPts(st)) pts.push(p);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = 0.2 * Math.max(x1 - x0, y1 - y0, 1e-6);   // v33: wider margin, smaller net
+  planBox = [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+}
+function drawPlan(svg, st, opt) {
+  if (!planBox) planFrame();
+  const [x0, y0, x1, y1] = planBox, W = x1 - x0, H = y1 - y0, u = Math.max(W, H) / 300;   // u: 1 "px" in plan units
+  svg.setAttribute("viewBox", `${x0} ${-y1} ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  const { topo, ev } = st, P = planPts(st).map((p) => [p[0], -p[1]]), fx = new Set(topo.fixed), ink = css("--ink");
+  const ln = (p, q, w, c, o, extra = "") => `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${c}" stroke-width="${w * u}" stroke-opacity="${o}" stroke-linecap="round"${extra}/>`;
+  const sq = (p, r, fill, o = 1) => `<rect x="${p[0] - r * u}" y="${p[1] - r * u}" width="${2 * r * u}" height="${2 * r * u}" fill="${fill}" fill-opacity="${o}"/>`;
+  // marks: positions by uid in this state, else in the other state (the layout is one frame)
+  const M = opt.marks, at = uidPos(topo, P);
+  if (opt.other) uidPos(opt.other.topo, planPts(opt.other).map((p) => [p[0], -p[1]])).forEach((p, k) => { if (!at.has(k)) at.set(k, p); });
+  const both = ([a, b]) => at.has(a) && at.has(b);
+  let under = "", over = "";
+  if (M) {
+    if (both(M.pick)) under += ln(at.get(M.pick[0]), at.get(M.pick[1]), 11, ink, 0.16);
+    const has = new Set(topo.edges.map((e) => ekey(topo, e)));
+    for (const k of M.fresh) if (both(k)) {
+      under += ln(at.get(k[0]), at.get(k[1]), 8, M.col, 0.45);
+      if (!has.has(k[0] + "-" + k[1])) over += ln(at.get(k[0]), at.get(k[1]), 2.2, M.col, 1);   // proposed, not built
+    }
+    for (const k of M.removed) if (both(k)) over += ln(at.get(k[0]), at.get(k[1]), 2, M.col, 1, ` stroke-dasharray="${5 * u} ${4 * u}"`);
+    for (const k of M.newNodes) if (at.has(k)) over += `<circle cx="${at.get(k)[0]}" cy="${at.get(k)[1]}" r="${4.2 * u}" fill="${M.col}"/>`;
+    for (const k of M.supportsOn.concat(M.slid)) if (at.has(k)) over += sq(at.get(k), 6, M.col);
+    for (const k of M.supportsOff) if (at.has(k)) over += sq(at.get(k), 6, M.col, 0.35);
+  }
+  let net = "";
+  topo.edges.forEach((e, i) => {
+    const [a, b] = e, lit = !opt.hl || opt.hl(ev, i);
+    net += `<g><title>member ${i} · ${ev.lengths[i].toFixed(2)} m after FDM</title>` + ln(P[a], P[b], opt.hl && lit ? 3.2 : 1.8, ink, lit ? 1 : 0.15) + "</g>";
+  });
+  P.forEach((p, j) => { net += fx.has(j) ? sq(p, 4.5, ink) : `<circle cx="${p[0]}" cy="${p[1]}" r="${2 * u}" fill="${ink}"/>`; });
+  svg.innerHTML = under + net + over;
+}
+
+function stockText(o, L, cfg) {
+  const B = cfg.buckets[o.b];
+  if (o.kind === "cut") return `Cut from a ${B} m piece, waste ${f2(o.cut)} m`;
+  if (o.kind === "joint") return `A ${B} m piece + a ${f2(o.gap)} m joint`;
+  return `Too long: ${f2(L)} m, ${f2(o.over)} m longer than the ${B} m piece`;
+}
+
+// ---------------------------------------------------------------- hover
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+cv.addEventListener("pointermove", (ev) => {
+  if (!R) return;
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  const s = layout.views.findIndex(([vx, vy, w, h]) => x >= vx && x < vx + w && y >= vy && y < vy + h);
+  const tip = $("tip"); tip.style.display = "none"; if (s < 0) return;
+  const [vx, vy, w, h] = layout.views[s];
+  ndc.set(((x - vx) / w) * 2 - 1, -((y - vy) / h) * 2 + 1); camera.aspect = w / h; camera.updateProjectionMatrix();
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(groups[shown3D].children.filter((c) => c.userData && c.userData.i != null))[0];
+  if (!hit) return;
+  const a = R.attempts[list[pos]], st = R.states[shown3D === 0 ? a.parent : a.child], i = hit.object.userData.i;
+  tip.innerHTML = `Member ${i} · ${f2(st.ev.lengths[i])} m · ${stockText(st.ev.stock[i], st.ev.lengths[i], R.cfg)} ` +
+    (R.cfg.load_mode !== "stock" ? ` · force F = q·L = ${f2(st.topo.q[i] * st.ev.lengths[i])}` : "") +
+    (R.cfg.load_mode === "stock" ? ` · ${R.cfg.sections[st.ev.stock[i].b]}×${R.cfg.sections[st.ev.stock[i].b]} mm · F = q·L = ${(st.topo.q[i] * st.ev.lengths[i]).toFixed(0)} N · buckling use ${(100 * st.ev.util[i]).toFixed(1)} %` : "") +
+    ((THICK === "force" || THICK === "buckle") ? ` · area ${f2(relArea(st.topo, st.ev, i))}× a ${R.cfg.buckets[R.cfg.buckets.length >> 1]} m member` : "") +
+    (shown3D === 0 ? ` · pick chance ${(100 * a.P[i]).toFixed(1)} %` : "");
+  tip.style.display = "block"; tip.style.left = Math.min(x + 12, r.width - tip.offsetWidth - 4) + "px"; tip.style.top = y + 14 + "px";
+});
+cv.addEventListener("pointerleave", () => { $("tip").style.display = "none"; });
+
+// ---------------------------------------------------------------- charts
+function legend() {
+  const bc = bucketCol();
+  $("legend").innerHTML = R.cfg.buckets.map((B, k) => `<span><span class="sw" style="background:${bc[k % 5]}"></span>${B} m piece</span>`).join("") +
+    `<span><span class="sw" style="background:${css("--over")}"></span>over-long</span><span>■ support</span>`;
+
+}
+function svgSize(s) { return [s.clientWidth || 300, s.clientHeight || 150]; }
+
+function fitChart(idx) {
+  const s = $("fitsvg"), [W, H] = svgSize(s), N = R.curve.length, pad = { l: 44, r: 10, t: 8, b: 20 };
+  const vals = R.curve.map((c) => c[0]).concat([R.start.ev.fitness]);
+  const lo = Math.max(1e-4, Math.min(...vals)), hi = Math.max(...vals);
+  const ly = (v) => pad.t + (H - pad.t - pad.b) * (1 - (Math.log(Math.max(v, lo)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo) || 1));
+  const lx = (i) => pad.l + (W - pad.l - pad.r) * (i / Math.max(1, N - 1));
+  const step = Math.max(1, Math.floor(N / W));
+  const line = (k) => R.curve.filter((_, i) => i % step === 0 || i === N - 1).map((c, j, arr) => `${lx(Math.min(N - 1, j * step)).toFixed(1)},${ly(c[k]).toFixed(1)}`).join(" ");
+  const ticks = [lo, Math.sqrt(lo * hi), hi].map((v) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${ly(v)}" y2="${ly(v)}" stroke="${css("--line")}"/><text x="${pad.l - 4}" y="${ly(v) + 4}" text-anchor="end">${v.toPrecision(2)}</text>`).join("");
+  s.innerHTML = ticks + `<polyline fill="none" stroke="${css("--muted")}" stroke-width="1" opacity=".7" points="${line(0)}"/>` +
+    `<polyline fill="none" stroke="${css("--ink")}" stroke-width="2" points="${line(1)}"/>` +
+    `<line x1="${lx(idx)}" x2="${lx(idx)}" y1="${pad.t}" y2="${H - pad.b}" stroke="${css("--b0")}" stroke-width="1.5"/>` +
+    `<text x="${pad.l}" y="${H - 4}">attempt 1</text><text x="${W - pad.r}" y="${H - 4}" text-anchor="end">${N}</text>` +
+    `<text x="${W - pad.r}" y="${pad.t + 12}" text-anchor="end">— best (dark), current (grey), log scale</text>`;
+  const m = $("memsvg"), [W2, H2] = svgSize(m), ms = R.curve.map((c) => c[2]);
+  const mlo = Math.min(...ms), mhi = Math.max(...ms, mlo + 1), my = (v) => 8 + (H2 - 26) * (1 - (v - mlo) / (mhi - mlo));
+  const mx = (i) => pad.l + (W2 - pad.l - pad.r) * (i / Math.max(1, N - 1));
+  m.innerHTML = `<polyline fill="none" stroke="${css("--b1")}" stroke-width="1.5" points="${ms.filter((_, i) => i % step === 0).map((v, j) => `${mx(j * step).toFixed(1)},${my(v).toFixed(1)}`).join(" ")}"/>` +
+    `<text x="${pad.l - 4}" y="${my(mhi) + 4}" text-anchor="end">${mhi}</text><text x="${pad.l - 4}" y="${my(mlo) + 4}" text-anchor="end">${mlo}</text>` +
+    `<line x1="${mx(idx)}" x2="${mx(idx)}" y1="8" y2="${H2 - 18}" stroke="${css("--b0")}" stroke-width="1.5"/>` +
+    `<text x="${W2 - pad.r}" y="${H2 - 4}" text-anchor="end">members in the current design</text>`;
+}
+
+// Member-length histogram grouped by stock length. Columns, left to right: for each bucket B_k the
+// 0.1 m bins of the members cut from it (lengths in (B_k-1, B_k]), then one wide bar = pieces of B_k
+// to buy; finally the over-long bins. Same count axis for both. Hover lights the members up in 3D.
+const BW = 0.1;
+function hist(par, ch) {
+  const s = $("histsvg"), [W, H] = svgSize(s), cfg = R.cfg, B = cfg.buckets, bc = bucketCol(), top = B[B.length - 1];
+  const cur = (ch || par).ev, prev = par.ev, all = cur.lengths.concat(prev.lengths);
+  const binOf = (L) => Math.max(0, Math.ceil(L / BW - 1e-9) - 1);             // bin j holds (j·BW, (j+1)·BW]
+  const lo = Math.min(binOf(Math.min(...all)), binOf(B[0]) - 4), hiBin = binOf(Math.max(...all));
+  const cols = [];                                                            // {kind, j | k, x, w}
+  let x = 0;
+  B.forEach((b, k) => {
+    const from = k === 0 ? lo : binOf(B[k - 1]) + 1;
+    for (let j = from; j <= binOf(b); j++) { cols.push({ kind: "bin", j, k, x, w: 1 }); x += 1; }
+    x += 0.25; cols.push({ kind: "stock", k, x, w: 1.8 }); x += 1.8 + 0.9;
+  });
+  if (hiBin > binOf(top)) for (let j = binOf(top) + 1; j <= hiBin; j++) { cols.push({ kind: "bin", j, k: -1, x, w: 1 }); x += 1; }
+  const cnt = (ev, c) => c.kind === "bin" ? ev.lengths.filter((L) => binOf(L) === c.j).length : ev.stock.filter((o) => o.b === c.k && o.kind !== "over").length;
+  const ymax = Math.max(1, ...cols.map((c) => Math.max(cnt(cur, c), cnt(prev, c))));
+  const pad = { l: 26, r: 8, t: 14, b: 30 }, X = (u) => pad.l + (W - pad.l - pad.r) * u / x, Y = (v) => H - pad.b - (H - pad.t - pad.b) * v / ymax;
+  let out = `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="white" opacity=".0"/><line x1="0" y1="0" x2="0" y2="5" stroke="black" stroke-opacity=".35" stroke-width="2"/></pattern></defs>`;
+  out += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="${css("--line")}"/>`;
+  cols.forEach((c, ci) => {
+    const n = cnt(cur, c), np = cnt(prev, c), col = c.k < 0 ? css("--over") : bc[c.k % 5];
+    const x0 = X(c.x) + 0.5, w = Math.max(1, X(c.x + c.w) - X(c.x) - 1);
+    if (n) out += `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="${col}" opacity="${c.kind === "stock" ? 0.55 : 0.9}"/>` +
+      (c.kind === "stock" ? `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="url(#hatch)" stroke="${col}" stroke-width="1.5"/>` : "");
+    if (np !== n || !ch) out += `<line x1="${x0}" x2="${x0 + w}" y1="${Y(np)}" y2="${Y(np)}" stroke="${css("--ink")}" stroke-width="1.5"/>`;
+    if (c.kind === "stock") out += `<text x="${x0 + w / 2}" y="${Y(n) - 3}" text-anchor="middle" class="num">${n}</text>` +
+      `<text x="${x0 + w / 2}" y="${H - 16}" text-anchor="middle" font-weight="600">${B[c.k]} m</text><text x="${x0 + w / 2}" y="${H - 4}" text-anchor="middle">pieces</text>`;
+    const tip = c.kind === "stock" ? `${n} pieces of ${B[c.k]} m to buy (all members cut from ${B[c.k]} m)`
+      : `${(c.j * BW).toFixed(1)}–${((c.j + 1) * BW).toFixed(1)} m: ${n} member(s)` + (c.k < 0 ? ", longer than any piece" : `, cut from ${B[c.k]} m, offcut ${Math.max(0, B[c.k] - (c.j + 1) * BW).toFixed(1)}–${(B[c.k] - c.j * BW).toFixed(1)} m each`) + (ch ? ` (parent: ${np})` : "");
+    out += `<rect class="hhit" data-c="${ci}" x="${X(c.x)}" y="${pad.t}" width="${X(c.x + c.w) - X(c.x)}" height="${Y(0) - pad.t}" fill="transparent"><title>${tip}</title></rect>`;
+  });
+  // length ticks under the first bin of each group
+  cols.forEach((c, ci) => { if (c.kind === "bin" && (ci === 0 || cols[ci - 1].kind !== "bin")) out += `<text x="${X(c.x)}" y="${H - 16}" text-anchor="start">${(c.j * BW).toFixed(1)}</text>`; });
+  out += `<text x="${pad.l - 4}" y="${Y(ymax) + 4}" text-anchor="end">${ymax}</text><text x="${pad.l - 4}" y="${Y(0)}" text-anchor="end">0</text><text x="${W - pad.r}" y="${pad.t - 3}" text-anchor="end">count · member length, m</text>`;
+  s.innerHTML = out;
+  s.onmouseover = (e) => {
+    const c = e.target.dataset && e.target.dataset.c != null ? cols[+e.target.dataset.c] : null; if (!c) return;
+    draw3D(list[pos], c.kind === "stock" ? (ev, i) => ev.stock[i].b === c.k && ev.stock[i].kind !== "over" : (ev, i) => binOf(ev.lengths[i]) === c.j);
+  };
+  s.onmouseleave = () => draw3D(list[pos], null);
+}
+
+function cutTable(st, which) {
+  const cl = F.cutList(st.ev, R.cfg), bc = bucketCol();
+  $("cuth").textContent = `Cut list · ${which}, state ${st.id}`;  // hint paragraph stays
+  $("cut").innerHTML = `<tr><th>Piece</th><th>Count</th><th>Stock, m</th><th>Cut waste, m</th></tr>` +
+    cl.rows.map((r, k) => `<tr><td><span class="mark" style="background:${bc[k % 5]}"></span>${r.B} m</td><td class="num">${r.n}</td><td class="num">${f2(r.stock)}</td><td class="num">${f2(r.cut)}</td></tr>`).join("") +
+    `<tr><td><b>Total</b></td><td class="num"><b>${st.topo.edges.length}</b></td><td class="num"><b>${f2(cl.stock)}</b></td><td class="num"><b>${f2(cl.cut)} (${cl.wastePct.toFixed(1)} %)</b></td></tr>` +
+    `<tr><td colspan="4" style="text-align:left;color:var(--muted)">${cl.over ? `<span class="c-bad">${cl.over} member(s) longer than the longest piece</span>` : "Every member fits a piece"}</td></tr>`;
+}
+
+function opsTable() {
+  const ops = [...new Set(R.attempts.map((a) => a.op))], row = (o, f) => R.attempts.filter((a) => a.op === o && f(a)).length;
+  $("ops-t").innerHTML = `<tr><th>Operator</th><th>Tried</th><th>Valid</th><th>Invalid</th><th>Failed</th><th>Accepted</th></tr>` +
+    ops.map((o) => `<tr><td>${opName(o)}</td><td class="num">${row(o, () => true)}</td><td class="num">${row(o, (a) => a.child != null)}</td><td class="num">${row(o, (a) => a.status === "invalid")}</td><td class="num">${row(o, (a) => a.status === "failed")}</td><td class="num">${row(o, (a) => a.accepted)}</td></tr>`).join("");
+}
+
+// ---------------------------------------------------------------- compare modes
+async function compare() {
+  let S; try { S = readSettings(); } catch (e) { $("runinfo").textContent = e.message; return; }
+  const ks = $("cmpk").value ? $("cmpk").value.split(",").map(Number) : [S.cfg.k];
+  const modes = [];
+  for (const [name, sel] of [["Annealing (1+1)", "anneal"], ["Greedy (1+1)", "greedy"], ["(μ+λ)", "plus"]]) for (const k of ks) modes.push([ks.length > 1 ? `${name}, k = ${k}` : name, sel, k]);
+  const seeds = 5, rows = [];
+  $("cmpcard").hidden = false; $("cmp").disabled = true;
+  const topo = F.NETS[S.net].make(S.q0, S.load, S.netOpts);
+  for (const [name, sel, k] of modes) {
+    const res = [];
+    for (let sd = 0; sd < seeds; sd++) {
+      $("cmpnote").textContent = `Running ${name}, seed ${sd}…`; await new Promise((r) => setTimeout(r, 0));
+      try { const r = F.run(topo, Object.assign({}, S.cfg, { selection: sel, seed: sd, k })), c = F.cutList(r.best.ev, r.cfg);
+        res.push({ f: r.best.ev.fitness, w: c.wastePct, o: c.over, m: r.best.topo.edges.length }); } catch (e) { $("cmpnote").textContent = e.message; $("cmp").disabled = false; return; }
+    }
+    const avg = (k) => res.reduce((s, r) => s + r[k], 0) / res.length;
+    rows.push(`<tr><td>${name}</td><td class="num">${f3(avg("f"))}</td><td class="num">${f3(Math.min(...res.map((r) => r.f)))}</td><td class="num">${f3(Math.max(...res.map((r) => r.f)))}</td>` +
+      `<td class="num">${avg("w").toFixed(1)}</td><td class="num">${avg("o").toFixed(1)}</td><td class="num">${Math.min(...res.map((r) => r.m))}–${Math.max(...res.map((r) => r.m))}</td></tr>`);
+    $("cmpt").innerHTML = `<tr><th>Selection</th><th>Mean fitness</th><th>Best</th><th>Worst</th><th>Waste %</th><th>Over-long</th><th>Members</th></tr>` + rows.join("");
+  }
+  $("cmpnote").textContent = `${seeds} seeds each, ${S.cfg.iterations} attempts per run, current settings. Lower fitness is better.`;
+  $("cmp").disabled = false;
+}
+
+// ---------------------------------------------------------------- wiring
+function stop() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; } }
+$("go").addEventListener("click", runSearch);
+$("cmp").addEventListener("click", compare);
+$("slider").addEventListener("input", (e) => setPos(+e.target.value));
+$("prev").addEventListener("click", () => { stop(); setPos(pos - 1); });
+$("next").addEventListener("click", () => { stop(); setPos(pos + 1); });
+$("play").addEventListener("click", () => {
+  if (timer) return stop();
+  $("play").textContent = "❚❚";
+  timer = setInterval(() => { if (pos >= list.length - 1) return stop(); setPos(pos + 1); }, 140);
+});
+$("filter").addEventListener("change", () => { if (!R) return; const cur = list[pos]; buildList(); setPos(nearest(cur)); });
+$("cmode").addEventListener("change", () => R && show(list[pos]));
+$("showMut").addEventListener("change", () => R && show(list[pos]));
+$("tobest").addEventListener("click", () => { if (!R) return; stop(); $("filter").value = "all"; buildList(); setPos(bestAttempt); });
+document.addEventListener("keydown", (e) => {
+  if (!R || /INPUT|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === "ArrowLeft") { stop(); setPos(pos - 1); } else if (e.key === "ArrowRight") { stop(); setPos(pos + 1); }
+});
+new ResizeObserver(() => R && fitChart(list[pos])).observe($("fitsvg"));
+resize();
+function selNote() { for (const e of document.querySelectorAll(".annealOnly")) e.hidden = $("sel").value !== "anneal"; }
+$("sel").addEventListener("change", () => { selNote(); kNote(); }); selNote(); kNote(); lenNote(); loadNote();
+netNote();
+runSearch();
+}
+</script>
+</body>
+</html>
