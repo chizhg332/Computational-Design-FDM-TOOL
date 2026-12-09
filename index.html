@@ -15,7 +15,7 @@
 :root{color-scheme:light;   /* light mode only, also when the viewer asks for dark */
   --bg:light-dark(#ffffff,#0e1116);--panel:light-dark(#f3f5f7,#161a21);--line:light-dark(#dfe3e8,#2a313b);
   --ink:light-dark(#111418,#e9edf2);--muted:light-dark(#5b6672,#97a3b0);
-  --b0:#2563eb;--b1:#d99a00;--b2:#c0389a;--b3:#0f9d8a;--b4:#7c5cff;--over:#e11d2e;
+  --b0:#1e88e5;--b1:#e6a100;--b2:#7b2fd0;--b3:#5b6b7f;--b4:#8d5a2b;--over:#e11d2e;
   --ok:light-dark(#11804a,#3cc47f);--bad:light-dark(#c0352b,#ff6b5f);--warn:light-dark(#9a6700,#e2a93b);--acc:light-dark(#111418,#e9edf2)}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
@@ -75,7 +75,7 @@ main{padding:12px max(1.5vw,12px) 40px;display:flex;flex-direction:column;gap:12
 .card .big{font-size:19px;font-weight:800;line-height:1.2;margin-bottom:3px}
 .card p{margin:0;font-size:13.5px}
 .num{font-variant-numeric:tabular-nums}
-.row2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .fig{position:relative;height:210px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .fig.small{height:110px}
 svg text{fill:var(--muted);font:11.5px Figtree,system-ui,sans-serif}
@@ -169,9 +169,9 @@ details summary{cursor:pointer;font-weight:600}
     <div class="card"><h2>Fitness: stock cost ÷ total member length</h2>
       <div class="fig"><svg id="fitsvg"></svg></div>
       <div class="fig small"><svg id="memsvg"></svg></div></div>
-    <div class="card"><h2 id="histh">Member lengths and the stock they are cut from</h2>
+    <div class="card"><h2 id="histh">FDM member length and stock histogram</h2>
       <div class="fig"><svg id="histsvg"></svg></div>
-      <p class="hint">For each stock length: member lengths in 0.1 m bins (thin bars, coloured by the piece they are cut from), then the number of pieces of that length to buy (wide hatched bar). Red: longer than the longest piece. Black tick: the parent. Hover a bar to light up those members in 3D.</p></div>
+      <p class="hint">Member lengths after FDM in 0.1 m bins (thin bars), coloured by the stock piece each is cut from, then the pieces of that length to buy (hatched bar, with the count). Red: longer than the longest piece. Black tick: the parent's count where it differs. Hover a bar to light up those members in 3D.</p></div>
   </div>
   <div class="row2">
     <div class="card"><h2 id="cuth">Cut list</h2><p class="hint" style="margin:0 0 6px">What to order and cut for this design: pieces per stock length, metres bought, and metres cut off as waste.</p><div class="scroll"><table id="cut"></table></div></div>
@@ -611,42 +611,59 @@ function fitChart(idx) {
 // to buy; finally the over-long bins. Same count axis for both. Hover lights the members up in 3D.
 const BW = 0.1;
 function hist(par, ch) {
+  // Columns, left to right: for each stock length B[k], the 0.1 m bins of the members cut from it
+  // (thin bars), then the pieces of B[k] to buy (wide hatched bar); last, one bar for every
+  // over-long member (longer than the longest piece). Black tick: the parent's count, drawn only
+  // where it differs from the child's. Hover a bar: its members light up in 3D.
   const s = $("histsvg"), [W, H] = svgSize(s), cfg = R.cfg, B = cfg.buckets, bc = bucketCol(), top = B[B.length - 1];
-  const cur = (ch || par).ev, prev = par.ev, all = cur.lengths.concat(prev.lengths);
+  const cur = (ch || par).ev, prev = par.ev;
   const binOf = (L) => Math.max(0, Math.ceil(L / BW - 1e-9) - 1);             // bin j holds (j·BW, (j+1)·BW]
-  const lo = Math.min(binOf(Math.min(...all)), binOf(B[0]) - 4), hiBin = binOf(Math.max(...all));
-  const cols = [];                                                            // {kind, j | k, x, w}
+  const inStock = (ev) => ev.lengths.filter((_, i) => ev.stock[i].kind !== "over");
+  const fit = inStock(cur).concat(inStock(prev));
+  const lo = Math.min(fit.length ? binOf(Math.min(...fit)) : binOf(B[0]), binOf(B[0]) - 4);
+  const cols = [], groups = [];                                                // cols: {kind, j | k, x, w}
   let x = 0;
   B.forEach((b, k) => {
-    const from = k === 0 ? lo : binOf(B[k - 1]) + 1;
+    const from = k === 0 ? lo : binOf(B[k - 1]) + 1, gx = x;
     for (let j = from; j <= binOf(b); j++) { cols.push({ kind: "bin", j, k, x, w: 1 }); x += 1; }
+    groups.push({ x0: gx, x1: x, lab: `${(from * BW).toFixed(1)}–${b} m` });
     x += 0.25; cols.push({ kind: "stock", k, x, w: 1.8 }); x += 1.8 + 0.9;
   });
-  if (hiBin > binOf(top)) for (let j = binOf(top) + 1; j <= hiBin; j++) { cols.push({ kind: "bin", j, k: -1, x, w: 1 }); x += 1; }
-  const cnt = (ev, c) => c.kind === "bin" ? ev.lengths.filter((L) => binOf(L) === c.j).length : ev.stock.filter((o) => o.b === c.k && o.kind !== "over").length;
+  const isOver = (ev, i) => ev.stock[i].kind === "over";
+  if (cur.stock.some((o) => o.kind === "over") || prev.stock.some((o) => o.kind === "over")) {
+    x += 0.9; cols.push({ kind: "over", x, w: 1.8 }); x += 1.8;
+  }
+  const cnt = (ev, c) => c.kind === "bin" ? ev.lengths.filter((L, i) => !isOver(ev, i) && binOf(L) === c.j).length
+    : c.kind === "stock" ? ev.stock.filter((o) => o.b === c.k && o.kind !== "over").length
+    : ev.stock.filter((o) => o.kind === "over").length;
   const ymax = Math.max(1, ...cols.map((c) => Math.max(cnt(cur, c), cnt(prev, c))));
-  const pad = { l: 26, r: 8, t: 14, b: 30 }, X = (u) => pad.l + (W - pad.l - pad.r) * u / x, Y = (v) => H - pad.b - (H - pad.t - pad.b) * v / ymax;
-  let out = `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="white" opacity=".0"/><line x1="0" y1="0" x2="0" y2="5" stroke="black" stroke-opacity=".35" stroke-width="2"/></pattern></defs>`;
+  const pad = { l: 8, r: 8, t: 22, b: 34 }, X = (u) => pad.l + (W - pad.l - pad.r) * u / x, Y = (v) => H - pad.b - (H - pad.t - pad.b) * v / ymax;
+  const ink = css("--ink"), muted = css("--muted");
+  let out = `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="black" stroke-opacity=".35" stroke-width="2"/></pattern></defs>`;
   out += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="${css("--line")}"/>`;
   cols.forEach((c, ci) => {
-    const n = cnt(cur, c), np = cnt(prev, c), col = c.k < 0 ? css("--over") : bc[c.k % 5];
-    const x0 = X(c.x) + 0.5, w = Math.max(1, X(c.x + c.w) - X(c.x) - 1);
+    const n = cnt(cur, c), np = cnt(prev, c), col = c.kind === "over" ? css("--over") : bc[c.k % 5], wide = c.kind !== "bin";
+    const x0 = X(c.x) + 0.5, w = Math.max(1, X(c.x + c.w) - X(c.x) - 1), cx = x0 + w / 2;
     if (n) out += `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="${col}" opacity="${c.kind === "stock" ? 0.55 : 0.9}"/>` +
       (c.kind === "stock" ? `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="url(#hatch)" stroke="${col}" stroke-width="1.5"/>` : "");
-    if (np !== n || !ch) out += `<line x1="${x0}" x2="${x0 + w}" y1="${Y(np)}" y2="${Y(np)}" stroke="${css("--ink")}" stroke-width="1.5"/>`;
-    if (c.kind === "stock") out += `<text x="${x0 + w / 2}" y="${Y(n) - 3}" text-anchor="middle" class="num">${n}</text>` +
-      `<text x="${x0 + w / 2}" y="${H - 16}" text-anchor="middle" font-weight="600">${B[c.k]} m</text><text x="${x0 + w / 2}" y="${H - 4}" text-anchor="middle">pieces</text>`;
+    if (ch && np !== n) out += `<line x1="${x0}" x2="${x0 + w}" y1="${Y(np)}" y2="${Y(np)}" stroke="${ink}" stroke-width="1.5"/>`;
+    if (wide) out += `<text x="${cx}" y="${Y(Math.max(n, ch ? np : 0)) - 4}" text-anchor="middle" class="num" font-weight="600">${n}</text>` +
+      `<text x="${cx}" y="${H - 18}" text-anchor="middle" font-weight="600">${c.kind === "stock" ? B[c.k] + " m" : "> " + top}</text>` +
+      `<text x="${cx}" y="${H - 5}" text-anchor="middle" fill="${muted}">${c.kind === "stock" ? "pieces" : "too long"}</text>`;
     const tip = c.kind === "stock" ? `${n} pieces of ${B[c.k]} m to buy (all members cut from ${B[c.k]} m)`
-      : `${(c.j * BW).toFixed(1)}–${((c.j + 1) * BW).toFixed(1)} m: ${n} member(s)` + (c.k < 0 ? ", longer than any piece" : `, cut from ${B[c.k]} m, offcut ${Math.max(0, B[c.k] - (c.j + 1) * BW).toFixed(1)}–${(B[c.k] - c.j * BW).toFixed(1)} m each`) + (ch ? ` (parent: ${np})` : "");
+      : c.kind === "over" ? `${n} member(s) longer than the ${top} m piece` + (ch ? ` (parent: ${np})` : "")
+      : `${(c.j * BW).toFixed(1)}–${((c.j + 1) * BW).toFixed(1)} m: ${n} member(s), cut from ${B[c.k]} m, offcut ${Math.max(0, B[c.k] - (c.j + 1) * BW).toFixed(1)}–${(B[c.k] - c.j * BW).toFixed(1)} m each` + (ch ? ` (parent: ${np})` : "");
     out += `<rect class="hhit" data-c="${ci}" x="${X(c.x)}" y="${pad.t}" width="${X(c.x + c.w) - X(c.x)}" height="${Y(0) - pad.t}" fill="transparent"><title>${tip}</title></rect>`;
   });
-  // length ticks under the first bin of each group
-  cols.forEach((c, ci) => { if (c.kind === "bin" && (ci === 0 || cols[ci - 1].kind !== "bin")) out += `<text x="${X(c.x)}" y="${H - 16}" text-anchor="start">${(c.j * BW).toFixed(1)}</text>`; });
-  out += `<text x="${pad.l - 4}" y="${Y(ymax) + 4}" text-anchor="end">${ymax}</text><text x="${pad.l - 4}" y="${Y(0)}" text-anchor="end">0</text><text x="${W - pad.r}" y="${pad.t - 3}" text-anchor="end">count · member length, m</text>`;
+  // under each group of thin bars: the length range it covers
+  for (const g of groups) out += `<text x="${(X(g.x0) + X(g.x1)) / 2}" y="${H - 18}" text-anchor="middle" fill="${muted}">${g.lab}</text>` +
+    `<text x="${(X(g.x0) + X(g.x1)) / 2}" y="${H - 5}" text-anchor="middle" fill="${muted}">members</text>`;
+  out += `<text x="${W - pad.r}" y="${11}" text-anchor="end" fill="${muted}">thin bars: members per ${BW} m · hatched: pieces to buy</text>`;
   s.innerHTML = out;
   s.onmouseover = (e) => {
     const c = e.target.dataset && e.target.dataset.c != null ? cols[+e.target.dataset.c] : null; if (!c) return;
-    draw3D(list[pos], c.kind === "stock" ? (ev, i) => ev.stock[i].b === c.k && ev.stock[i].kind !== "over" : (ev, i) => binOf(ev.lengths[i]) === c.j);
+    draw3D(list[pos], c.kind === "stock" ? (ev, i) => ev.stock[i].b === c.k && ev.stock[i].kind !== "over"
+      : c.kind === "over" ? (ev, i) => ev.stock[i].kind === "over" : (ev, i) => ev.stock[i].kind !== "over" && binOf(ev.lengths[i]) === c.j);
   };
   s.onmouseleave = () => draw3D(list[pos], null);
 }
