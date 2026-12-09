@@ -55,6 +55,10 @@ button.seedrow{display:flex;gap:8px;align-items:flex-end}.seedrow button{flex:1}
 .seedviews svg,.seedviews img{display:block;width:100%;height:100%;object-fit:contain}
 .seedviews span{position:absolute;left:8px;top:5px;font-size:11.5px;color:var(--muted)}
 .seedres .fig{height:170px;margin-top:6px}
+.seedviews .v3{cursor:grab;touch-action:none}.seedviews .v3:active{cursor:grabbing}
+#seedcv{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2}
+.seedtools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:0 0 10px;font-size:13px;color:var(--muted)}
+.seedtools label{display:flex;flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px}.seedtools input{width:auto;min-height:0}
 @media (max-width:860px){.seedviews{grid-template-columns:minmax(0,1fr)}}
 .primary{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 button:hover{border-color:var(--muted)}
@@ -190,7 +194,8 @@ details summary{cursor:pointer;font-weight:600}
       <div class="fig"><svg id="histsvg"></svg></div>
       <p class="hint">Member lengths after FDM in 0.1 m bins (thin bars), coloured by the stock piece each is cut from, then the pieces of that length to buy (hatched bar, with the count). Red: longer than the longest piece. Black tick: the parent's count where it differs. Hover a bar to light up those members in 3D.</p></div>
   </div>
-  <div class="card" id="seedcard" hidden><h2 id="seedh">Search over seeds</h2><p class="hint" id="seednote" style="margin:0 0 8px"></p><div id="seedlist"></div></div>
+  <div class="card" id="seedcard" hidden><h2 id="seedh">Search over seeds</h2><p class="hint" id="seednote" style="margin:0 0 8px"></p><div class="seedtools"><label><input type="checkbox" id="seedsync">Sync views (rotate one, all follow)</label><span>3D: drag to rotate · right-drag or Shift-drag to pan · click a view, then wheel to zoom · double-click to reset</span></div><div id="seedlist"></div></div>
+<canvas id="seedcv"></canvas>
   <div class="row2">
     <div class="card"><h2 id="cuth">Cut list</h2><p class="hint" style="margin:0 0 6px">What to order and cut for this design: pieces per stock length, metres bought, and metres cut off as waste.</p><div class="scroll"><table id="cut"></table></div></div>
     <div class="card"><h2>Operator outcomes, this run</h2><div class="scroll"><table id="ops-t"></table></div></div>
@@ -689,51 +694,84 @@ function opsTable() {
 
 // ---------------------------------------------------------------- search over seeds
 // Same algorithm and settings; only the seed changes (Seed field, then upward). One card per seed,
-// sorted by best fitness (low to high): 2D topology and 3D view of its best design side by side,
-// the stock histogram below. The 3D view of a card is a still image (one WebGL view per card
-// would hit the browser's limit); "Open in viewer" loads that run in the main views above.
-let seedRuns = [], snapR = null;
-function snap3D(run, w, h) {
-  if (!snapR) { snapR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); snapR.setPixelRatio(1); }
-  snapR.setSize(w, h, false);
+// sorted by best fitness (low to high): 2D topology and live 3D view of its best design side by side,
+// the stock histogram below. v50: all 3D views share ONE WebGL canvas fixed over the window
+// (browsers allow ~16 contexts per page). Each card has its own scene, camera and OrbitControls on
+// its 3D box; render() draws every visible box into its rectangle with viewport + scissor, only on
+// demand (drag, scroll, resize). "Open in viewer" loads that run in the main views above.
+let seedRuns = [], seedViews = [], seedFrame = 0, seedSyncing = false;
+const seedCv = $("seedcv"), seedR = new THREE.WebGLRenderer({ canvas: seedCv, antialias: true, alpha: true });
+seedR.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); seedR.setClearColor(0x000000, 0);
+function seedRender() {
+  seedFrame = 0;
+  const W = window.innerWidth, H = window.innerHeight;
+  if (seedCv.width !== Math.floor(W * seedR.getPixelRatio()) || seedCv.height !== Math.floor(H * seedR.getPixelRatio())) seedR.setSize(W, H, false);
+  seedR.setScissorTest(false); seedR.clear();
+  if ($("seedcard").hidden) return;
+  seedR.setScissorTest(true);
+  for (const v of seedViews) {
+    const b = v.el.getBoundingClientRect();
+    if (b.bottom < 0 || b.top > H || b.right < 0 || b.left > W || b.width < 2) continue;   // off screen: skip
+    const x = b.left + 1, y = H - b.bottom + 1, w = b.width - 2, h = b.height - 2;     // inside the 1px border
+    seedR.setViewport(x, y, w, h); seedR.setScissor(x, y, w, h);
+    v.cam.aspect = w / h; v.cam.updateProjectionMatrix(); seedR.render(v.scene, v.cam);
+  }
+}
+const seedDraw = () => { if (!seedFrame) seedFrame = requestAnimationFrame(seedRender); };
+window.addEventListener("scroll", seedDraw, { passive: true }); window.addEventListener("resize", seedDraw);
+new ResizeObserver(seedDraw).observe(document.body);
+function seedView(el, run) {
   const keepR = R, keepRAD = RAD, keepG = groups[0];
-  R = run;
-  const sc = new THREE.Scene(), g = new THREE.Group(); sc.add(g);
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x8a929c, 2.2));
-  const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(3, -5, 8); sc.add(d);
+  const scene = new THREE.Scene(), g = new THREE.Group(); scene.add(g);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a929c, 2.2));
+  const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(3, -5, 8); scene.add(d);
   const box = new THREE.Box3();
   for (const st of [run.start, run.best]) for (const p of st.ev.positions.map(V)) box.expandByPoint(new THREE.Vector3(...p));
   const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
-  RAD = r * 0.006; groups[0] = g;
-  try { drawNet(0, run.best, {}); } finally { groups[0] = keepG; }
-  const cam = new THREE.PerspectiveCamera(35, w / h, r / 100, r * 50); cam.up.set(0, 0, 1);
-  cam.position.copy(c).add(new THREE.Vector3(-0.55, -1.25, 0.7).normalize().multiplyScalar(r * 2.6)); cam.lookAt(c);
-  snapR.setClearColor(0x000000, 0); snapR.render(sc, cam);
-  const url = snapR.domElement.toDataURL("image/png");
-  R = keepR; RAD = keepRAD;
-  return url;
+  R = run; RAD = r * 0.006; groups[0] = g;
+  try { drawNet(0, run.best, {}); } finally { R = keepR; RAD = keepRAD; groups[0] = keepG; }
+  const cam = new THREE.PerspectiveCamera(35, 1, r / 100, r * 50); cam.up.set(0, 0, 1);
+  const ctl = new OrbitControls(cam, el); ctl.enableDamping = false; ctl.enableZoom = false;   // wheel scrolls the page until the view is clicked
+  const v = { el, scene, cam, ctl, c, r };
+  v.reset = () => { ctl.target.copy(c); cam.position.copy(c).add(new THREE.Vector3(-0.55, -1.25, 0.7).normalize().multiplyScalar(r * 2.6)); ctl.update(); };
+  v.reset();
+  el.addEventListener("pointerdown", () => { ctl.enableZoom = true; });
+  el.addEventListener("pointerleave", () => { ctl.enableZoom = false; });
+  el.addEventListener("dblclick", () => { v.reset(); seedDraw(); });
+  ctl.addEventListener("change", () => { if (!seedSyncing && $("seedsync").checked) syncFrom(v); seedDraw(); });
+  seedViews.push(v);
 }
+// Sync: every other view takes the same direction, the same distance relative to its size and the same pan offset (scaled)
+function syncFrom(src) {
+  seedSyncing = true;
+  const k0 = 1 / src.r, off = src.cam.position.clone().sub(src.ctl.target).multiplyScalar(k0), pan = src.ctl.target.clone().sub(src.c).multiplyScalar(k0);
+  for (const v of seedViews) if (v !== src) {
+    v.ctl.target.copy(v.c).addScaledVector(pan, v.r); v.cam.position.copy(v.ctl.target).addScaledVector(off, v.r); v.ctl.update();
+  }
+  seedSyncing = false;
+}
+function clearSeedViews() { for (const v of seedViews) v.ctl.dispose(); seedViews = []; seedDraw(); }
 function seedCard(x, rank, best) {
   const run = x.run, cl = F.cutList(run.best.ev, run.cfg);
   const div = document.createElement("div"); div.className = "seedres" + (best ? " best" : "");
   div.innerHTML = `<div class="seedhead"><b>#${rank} · seed ${x.sd}</b><span>fitness <b class="num">${f3(run.best.ev.fitness)}</b></span>` +
     `<span>${run.best.topo.edges.length} members</span><span>waste ${cl.wastePct.toFixed(1)} %</span><span>${cl.over} over-long</span>` +
     `<button type="button">Open in viewer</button></div>` +
-    `<div class="seedviews"><div><span>2D net topology</span><svg></svg></div><div><span>3D structure after FDM</span><img alt="3D view, seed ${x.sd}"></div></div>` +
+    `<div class="seedviews"><div><span>2D net topology</span><svg></svg></div><div class="v3" title="Drag to rotate, right-drag to pan, click then wheel to zoom, double-click to reset"><span>3D structure after FDM</span></div></div>` +
     `<div class="fig"><svg></svg></div>`;
   $("seedlist").appendChild(div);
-  const [plan, hsvg] = div.querySelectorAll("svg"), img = div.querySelector("img");
+  const [plan, hsvg] = div.querySelectorAll("svg");
   const keepR = R, keepBox = planBox;
   R = run; planBox = null;
   try { drawPlan(plan, run.best, {}); hist(run.best, null, hsvg, run); } finally { R = keepR; planBox = keepBox; }
-  const vbox = img.parentElement; img.src = snap3D(run, Math.max(320, vbox.clientWidth), vbox.clientHeight || 260);
+  seedView(div.querySelector(".v3"), run);
   div.querySelector("button").addEventListener("click", () => { stop(); R = run; $("seed").value = x.sd; loadRun(x.ms); window.scrollTo({ top: 0, behavior: "smooth" }); });
 }
 async function runSeeds() {
   stop();
   let S; try { S = readSettings(); } catch (e) { $("runinfo").textContent = e.message; return; }
   const n = +$("nseeds").value || 10, s0 = S.cfg.seed, alg = $("sel").selectedOptions[0].text;
-  $("go").disabled = $("goSeeds").disabled = true; $("seedcard").hidden = false; $("seedlist").innerHTML = "";
+  $("go").disabled = $("goSeeds").disabled = true; $("seedcard").hidden = false; clearSeedViews(); $("seedlist").innerHTML = "";
   $("seedh").textContent = `Search over ${n} seeds: ${alg}`;
   seedRuns = [];
   const t0 = performance.now();
@@ -750,7 +788,7 @@ async function runSeeds() {
   const sdv = Math.sqrt(fs.reduce((p, q) => p + (q - m) ** 2, 0) / (n - 1));
   $("seednote").innerHTML = `Seeds ${s0}–${s0 + n - 1}, same algorithm and settings, ${S.cfg.iterations} attempts each; ${n} runs in ${((performance.now() - t0) / 1000).toFixed(1)} s. ` +
     `Sorted by best fitness, low (best) to high: best <b class="num">${f3(fs[0])}</b>, mean ${f3(m)} ± ${f3(sdv)}, worst ${f3(fs[n - 1])}. The best run (seed ${seedRuns[0].sd}) is also loaded in the viewer above.`;
-  seedRuns.forEach((x, k) => seedCard(x, k + 1, k === 0));
+  seedRuns.forEach((x, k) => seedCard(x, k + 1, k === 0)); seedDraw();
   R = seedRuns[0].run; $("seed").value = seedRuns[0].sd; loadRun(seedRuns[0].ms);
   $("go").disabled = $("goSeeds").disabled = false;
   $("seedcard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -785,6 +823,7 @@ async function compare() {
 function stop() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; } }
 $("go").addEventListener("click", runSearch);
 $("goSeeds").addEventListener("click", runSeeds);
+$("seedsync").addEventListener("change", () => { if ($("seedsync").checked && seedViews.length) { syncFrom(seedViews[0]); seedDraw(); } });
 $("cmp").addEventListener("click", compare);
 $("slider").addEventListener("input", (e) => setPos(+e.target.value));
 $("prev").addEventListener("click", () => { stop(); setPos(pos - 1); });
