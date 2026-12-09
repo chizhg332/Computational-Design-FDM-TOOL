@@ -197,7 +197,12 @@
       o.range = out * (cfg.length_weight || 0); total2 += o.range; return o.cost + o.range;
     });
     const dir = L.map((x, i) => (stock[i].kind === "over" || x > hi ? "long" : x < B0 || x < lo ? "short" : "mid"));
-    return { fitness: total2 / sumL, offcut: total / sumL, rangeCost: (total2 - total) / sumL, score, dir, stock, mean, sumL };
+    // v52: the same ratio with over-long members left out of both sums: only the members that can
+    // be cut from a stock piece, sum offcut / sum L. Shown next to the fitness; not used for selection.
+    let cutIn = 0, lenIn = 0, nOver = 0, lenOver = 0;
+    stock.forEach((o, i) => { if (o.kind === "over") { nOver++; lenOver += L[i]; } else { cutIn += o.cost; lenIn += L[i]; } });
+    return { fitness: total2 / sumL, offcut: total / sumL, rangeCost: (total2 - total) / sumL, score, dir, stock, mean, sumL,
+             fitNoOver: lenIn > 0 ? cutIn / lenIn : 0, nOver, lenOver };
   }
 
   // Cut list for a design: pieces per bucket, waste, joints, over-long members.
@@ -700,7 +705,8 @@
         for (const r of recs) {
           r.accepted = r.child != null && alive.has(r.child);
           r.cur = pop[0].ev.fitness; r.best = best.ev.fitness; r.members = pop[0].topo.edges.length; r.curId = pop[0].id;
-          attempts.push(r); curve.push([r.cur, r.best, r.members]);
+          r.curNo = pop[0].ev.fitNoOver; r.bestNo = best.ev.fitNoOver;
+          attempts.push(r); curve.push([r.cur, r.best, r.members, r.curNo, r.bestNo]);
         }
       }
     } else {
@@ -731,7 +737,8 @@
           if (cur.ev.fitness < best.ev.fitness) best = cur;
         }
         r.cur = cur.ev.fitness; r.best = best.ev.fitness; r.members = cur.topo.edges.length; r.curId = cur.id;
-        attempts.push(r); curve.push([r.cur, r.best, r.members]);
+        r.curNo = cur.ev.fitNoOver; r.bestNo = best.ev.fitNoOver;
+        attempts.push(r); curve.push([r.cur, r.best, r.members, r.curNo, r.bestNo]);
       }
     }
     return { cfg, states, attempts, stats, start, best, T0, curve };
