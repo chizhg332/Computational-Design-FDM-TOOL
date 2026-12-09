@@ -723,6 +723,7 @@ function seedRender() {
   seedR.setScissorTest(false); seedR.clear();
   seedR.setScissorTest(true);
   for (const v of seedViews) {
+    if (v.el.closest("details:not([open])") || (v.el.checkVisibility && !v.el.checkVisibility())) continue;   // folded section or hidden card: skip (Chrome keeps stale boxes for closed <details>)
     const b = v.el.getBoundingClientRect();
     if (b.bottom < 0 || b.top > H || b.right < 0 || b.left > W || b.width < 2) continue;   // off screen: skip
     const x = b.left + 1, y = H - b.bottom + 1, w = b.width - 2, h = b.height - 2;     // inside the 1px border
