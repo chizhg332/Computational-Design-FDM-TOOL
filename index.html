@@ -124,7 +124,6 @@ details summary{cursor:pointer;font-weight:600}
     <label>Span, m<input id="span" type="number" step="1" min="2" value="12"></label>
     <label>Nodes per side<input id="nside" type="number" step="1" min="3" max="20" value="7"></label>
     <label class="full">Supports<select id="sups"><option value="4">4: corners</option><option value="6">6: corners + middle of two opposite edges</option><option value="8">8: corners + middle of every edge</option><option value="edges">every edge node</option></select></label>
-    <p class="hint" id="netnote" style="margin:0;grid-column:1/-1"></p>
     <label class="full">Form set by<select id="formBy"><option value="rise">target rise (q is solved to give it)</option><option value="q">force density q (given)</option></select></label>
     <label class="formRise">Target rise, m<input id="rise" type="number" step="0.5" min="0.1" value="4"></label>
     <label class="formQ">q (all members)<input id="q0" type="number" step="0.1" min="0.01" value="1"></label>
@@ -133,7 +132,6 @@ details summary{cursor:pointer;font-weight:600}
     <label class="full">Buckets, m<input id="buckets" value="1.5, 2, 2.5"></label>
     <label>Section, mm<input id="secmin" type="number" step="1" min="10" value="45"></label>
     <label>Density ρ, kg/m³<input id="rho" type="number" step="10" min="1" value="420"></label>
-    <p class="hint" style="margin:0;grid-column:1/-1">Load: self-weight of the stock only. Each member weighs ρ·g·(section)²·L, half to each end, re-solved until it settles.</p>
   </fieldset>
   <fieldset><legend>3 · Mutation search</legend>
     <label class="full">Algorithm<select id="sel">
@@ -143,16 +141,13 @@ details summary{cursor:pointer;font-weight:600}
     <label>Score exponent k<input id="k" type="number" step="0.5" min="0" placeholder="1" title="Blank = the suggested k for this algorithm (grey)"></label>
     <label>Attempts<input id="iters" type="number" step="500" min="40" value="4000"></label>
     <label>Seed<input id="seed" type="number" step="1" min="0" value="0"></label>
-    <p class="hint" id="knote" style="margin:0;grid-column:1/-1"></p>
   </fieldset>
   <fieldset><legend>4 · Operators and design rules</legend>
     <div class="chk" id="ops"></div>
     <label>Min member length, m<input id="minlen" type="number" min="0" step="0.1" placeholder="none"></label>
     <label>Max member length, m<input id="maxlen" type="number" min="0" step="0.1" placeholder="none"></label>
-    <p class="hint" id="lennote" style="margin:0;grid-column:1/-1"></p>
     <label>Min angle, °<input id="minang" type="number" step="5" min="0" max="90" value="20" title="Two members leaving one node at less than this (3D) are rejected"></label>
     <span></span>
-    <p class="hint fixed" style="margin:0;grid-column:1/-1"><b>Always on (no control):</b> operators edit the 2D topology before FDM · no crossing or overlap in that diagram · every free node braced by 3+ members (max chain 1) · no crossings in plan after FDM · rewire / add connect to a graph neighbour. See the workflow below.</p>
   </fieldset>
   <button class="primary" id="go">Run search</button>
   <div class="seedrow"><button id="goSeeds">Run search over seeds</button><label>Seeds<select id="nseeds" title="Same algorithm and settings, only the seed changes (from the Seed field upward)"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label></div>
@@ -265,10 +260,6 @@ for (const [k, n] of Object.entries(F.NETS)) $("net").insertAdjacentHTML("before
 function netNote() {
   const custom = $("net").value === "custom";
   for (const id of ["span", "nside", "sups"]) $(id).disabled = !custom;
-  if (!custom) { $("netnote").textContent = "Span, nodes and supports apply to the square grid only."; return; }
-  const n = Math.max(3, Math.round(num("nside", 7))), span = num("span", 12), cell = span / (n - 1);
-  $("netnote").textContent = `${n}×${n} nodes = ${n - 1}×${n - 1} cells of ${cell.toFixed(2)} m` +
-    (cell > 2.5 ? " (longer than the longest stock piece)" : "") + `. Rise to span: ${riseOn() ? "1 : " + (span / num("rise", 4)).toFixed(1) : "– (q given)"} (span ÷ 3 = ${(span / 3).toFixed(1)} m rise is the 12 m / 4 m ratio).`;
 }
 for (const id of ["net", "span", "nside", "sups", "rise", "formBy"]) { $(id).addEventListener("input", netNote); $(id).addEventListener("change", netNote); }
 // Load is fixed to stock self-weight (v27); the form is set by a target rise or a given q
@@ -282,14 +273,8 @@ $("formBy").addEventListener("change", loadNote);
 // Score exponent k: blank = the suggested k for the algorithm (shown grey)
 function kNote() {
   const sk = F.SUGGESTED_K[$("sel").value]; $("k").placeholder = String(sk);
-  $("knote").textContent = `k shapes the member pick, P ∝ cost^k (0 = uniform). Blank = suggested k = ${sk} for ${$("sel").selectedOptions[0].text}.`;
 }
-function lenNote() {
-  const on = num("minlen", 0) > 0 || num("maxlen", 0) > 0;
-  $("lennote").innerHTML = "Lengths after FDM. " + (on
-    ? "<b>Range on:</b> fitness = (Σ offcut + Σ range cost) ÷ Σ L, where a member outside the range costs 10 × the distance outside (m); it is sent to collapse / delete (too short) or split / rewire / add (too long)."
-    : "Blank = off: fitness = Σ offcut ÷ Σ L.");
-}
+function lenNote() {}
 for (const id of ["minlen", "maxlen"]) $(id).addEventListener("input", lenNote);
 $("ops").innerHTML = OPS_ALL.map((o) => `<label><input type="checkbox" value="${o}" checked>${opName(o)}</label>`).join("");
 const num = (id, d) => { const v = $(id).value.trim(); return v === "" ? d : +v; };
@@ -460,18 +445,9 @@ function runSearch() {
 }
 // Show run R in the viewer (2D, 3D, step-through, charts, cut list); ms = its run time.
 function loadRun(ms) {
-  const cl = F.cutList(R.best.ev, R.cfg);
   costScale = Math.max(0.2, ...R.start.ev.stock.map((o) => o.cost)) * 0.6;
   bestAttempt = Math.max(0, R.attempts.findIndex((a) => a.child === R.best.id));
-  $("runinfo").innerHTML = `${R.attempts.length} attempts in ${(ms / 1000).toFixed(2)} s. Fitness <b class="num">${f3(R.start.ev.fitness)} → ${f3(R.best.ev.fitness)}</b>; ` +
-    `${R.best.topo.edges.length} members` + (R.cfg.min_members != null ? ` (min ${R.cfg.min_members})` : "") + `, waste ${cl.wastePct.toFixed(1)} %, ${cl.over} over-long.` +
-    (R.cfg.planar_topology ? "" : ` ${F.layoutOverlaps(R.best.topo)} overlaps in the topology diagram.`) + ` Shortest ${f2(Math.min(...R.best.ev.lengths))} m, longest ${f2(Math.max(...R.best.ev.lengths))} m. Offcut ÷ length ${f3(R.best.ev.offcut)}, ${R.best.ev.joints} joints, longest unbraced chain ${Math.max(...F.chainsOf(R.best.topo).map((c) => c.length))}.` + (R.T0 != null ? ` Start T = ${R.T0.toPrecision(3)}.` : "") +
-    (R.cfg.load_mode === "stock" ? `<br>Stock: ${R.cfg.buckets.map((b, k) => `${b} m → ${R.cfg.sections[k]}×${R.cfg.sections[k]} mm`).join(", ")}. ` +
-      `q = <b class="num">${Math.max(...R.start.topo.q).toFixed(1)} N/m</b>` + (R.cfg.rise_target != null ? ` (gives the ${R.cfg.rise_target} m rise)` : "") +
-      `. Buckling use of the best design: max <b class="num">${(100 * R.best.ev.utilMax).toFixed(1)} %</b> (Eurocode 5, C24, ×1.35 load factor).` : "") +
-    (R.cfg.load_mode === "sized" ? `<br>Self-weight: κ = ${R.cfg.kappa.toPrecision(3)} /m. ` + (R.cfg.rise_target != null
-      ? `A ${R.cfg.rise_target} m rise needs the members to work at σ = <b class="num">${(R.cfg.sigma_work * 1000).toPrecision(3)} kPa</b>, ${(R.cfg.sigma / R.cfg.sigma_work).toFixed(0)}× below the allowable ${R.cfg.sigma} MPa: strength never governs, buckling and minimum section do.`
-      : `At σ = ${R.cfg.sigma} MPa the start net rises only ${(F.rise(R.start.ev.positions) * 100).toFixed(1)} cm.`) : "");
+  $("runinfo").textContent = "";
   legend(); fitCamera(); planBox = null; buildList(); setPos(0); opsTable();
 }
 
