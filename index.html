@@ -44,7 +44,19 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);b
 .chk label{flex-direction:row;align-items:center;gap:4px;color:var(--ink)}
 .chk input{width:auto;min-height:0}
 button{font:inherit;font-weight:600;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
-button.primary{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+button.seedrow{display:flex;gap:8px;align-items:flex-end}.seedrow button{flex:1}.seedrow label{width:72px}.seedrow select{width:100%}
+.seedres{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 10px}
+.seedres.best{border-color:var(--ink);border-width:2px}
+.seedhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;font-size:13px;color:var(--muted);margin-bottom:6px}
+.seedhead b{color:var(--ink);font-size:14px}
+.seedhead button{margin-left:auto;min-height:30px;padding:3px 10px;font-size:12.5px}
+.seedviews{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.seedviews>div{border:1px solid var(--line);border-radius:8px;background:light-dark(#fbfcfd,#12161c);height:260px;position:relative}
+.seedviews svg,.seedviews img{display:block;width:100%;height:100%;object-fit:contain}
+.seedviews span{position:absolute;left:8px;top:5px;font-size:11.5px;color:var(--muted)}
+.seedres .fig{height:170px;margin-top:6px}
+@media (max-width:860px){.seedviews{grid-template-columns:minmax(0,1fr)}}
+.primary{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 button:hover{border-color:var(--muted)}
 :focus-visible{outline:2px solid var(--b0);outline-offset:2px}
 .hint{font-size:12.5px;color:var(--muted);margin:0}
@@ -143,6 +155,7 @@ details summary{cursor:pointer;font-weight:600}
     <p class="hint fixed" style="margin:0;grid-column:1/-1"><b>Always on (no control):</b> operators edit the 2D topology before FDM · no crossing or overlap in that diagram · every free node braced by 3+ members (max chain 1) · no crossings in plan after FDM · rewire / add connect to a graph neighbour. See the workflow below.</p>
   </fieldset>
   <button class="primary" id="go">Run search</button>
+  <div class="seedrow"><button id="goSeeds">Run search over seeds</button><label>Seeds<select id="nseeds" title="Same algorithm and settings, only the seed changes (from the Seed field upward)"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label></div>
   <label class="full">Compare<select id="cmpk"><option value="">the three selection modes, current k</option><option value="0,1,2,10">modes × k = 0, 1, 2, 10</option></select></label>
   <button id="cmp">Compare, 5 seeds</button>
   <p class="hint" id="runinfo">Loading 3D view…</p>
@@ -182,6 +195,7 @@ details summary{cursor:pointer;font-weight:600}
       <div class="fig"><svg id="histsvg"></svg></div>
       <p class="hint">Member lengths after FDM in 0.1 m bins (thin bars), coloured by the stock piece each is cut from, then the pieces of that length to buy (hatched bar, with the count). Red: longer than the longest piece. Black tick: the parent's count where it differs. Hover a bar to light up those members in 3D.</p></div>
   </div>
+  <div class="card" id="seedcard" hidden><h2 id="seedh">Search over seeds</h2><p class="hint" id="seednote" style="margin:0 0 8px"></p><div id="seedlist"></div></div>
   <div class="row2">
     <div class="card"><h2 id="cuth">Cut list</h2><p class="hint" style="margin:0 0 6px">What to order and cut for this design: pieces per stock length, metres bought, and metres cut off as waste.</p><div class="scroll"><table id="cut"></table></div></div>
     <div class="card"><h2>Operator outcomes, this run</h2><div class="scroll"><table id="ops-t"></table></div></div>
@@ -442,7 +456,11 @@ function runSearch() {
   const t0 = performance.now();
   try { R = F.run(F.NETS[S.net].make(S.q0, S.load, S.netOpts), S.cfg); }
   catch (e) { $("runinfo").textContent = e.message; R = null; return; }
-  const ms = performance.now() - t0, cl = F.cutList(R.best.ev, R.cfg);
+  loadRun(performance.now() - t0);
+}
+// Show run R in the viewer (2D, 3D, step-through, charts, cut list); ms = its run time.
+function loadRun(ms) {
+  const cl = F.cutList(R.best.ev, R.cfg);
   costScale = Math.max(0.2, ...R.start.ev.stock.map((o) => o.cost)) * 0.6;
   bestAttempt = Math.max(0, R.attempts.findIndex((a) => a.child === R.best.id));
   $("runinfo").innerHTML = `${R.attempts.length} attempts in ${(ms / 1000).toFixed(2)} s. Fitness <b class="num">${f3(R.start.ev.fitness)} → ${f3(R.best.ev.fitness)}</b>; ` +
@@ -619,12 +637,12 @@ function fitChart(idx) {
 // 0.1 m bins of the members cut from it (lengths in (B_k-1, B_k]), then one wide bar = pieces of B_k
 // to buy; finally the over-long bins. Same count axis for both. Hover lights the members up in 3D.
 const BW = 0.1;
-function hist(par, ch) {
+function hist(par, ch, svgEl, run) {
   // Columns, left to right: for each stock length B[k], the 0.1 m bins of the members cut from it
   // (thin bars), then the pieces of B[k] to buy (wide hatched bar); last, one bar for every
   // over-long member (longer than the longest piece). Black tick: the parent's count, drawn only
   // where it differs from the child's. Hover a bar: its members light up in 3D.
-  const s = $("histsvg"), [W, H] = svgSize(s), cfg = R.cfg, B = cfg.buckets, bc = bucketCol(), top = B[B.length - 1];
+  const s = svgEl || $("histsvg"), [W, H] = svgSize(s), cfg = (run || R).cfg, B = cfg.buckets, bc = bucketCol(), top = B[B.length - 1];
   const cur = (ch || par).ev, prev = par.ev;
   const binOf = (L) => Math.max(0, Math.ceil(L / BW - 1e-9) - 1);             // bin j holds (j·BW, (j+1)·BW]
   const inStock = (ev) => ev.lengths.filter((_, i) => ev.stock[i].kind !== "over");
@@ -669,6 +687,7 @@ function hist(par, ch) {
     `<text x="${(X(g.x0) + X(g.x1)) / 2}" y="${H - 5}" text-anchor="middle" fill="${muted}">members</text>`;
   out += `<text x="${W - pad.r}" y="${11}" text-anchor="end" fill="${muted}">thin bars: members per ${BW} m · hatched: pieces to buy</text>`;
   s.innerHTML = out;
+  if (svgEl) return;   // a seed card: no link to the main 3D view
   s.onmouseover = (e) => {
     const c = e.target.dataset && e.target.dataset.c != null ? cols[+e.target.dataset.c] : null; if (!c) return;
     draw3D(list[pos], c.kind === "stock" ? (ev, i) => ev.stock[i].b === c.k && ev.stock[i].kind !== "over"
@@ -690,6 +709,75 @@ function opsTable() {
   const ops = [...new Set(R.attempts.map((a) => a.op))], row = (o, f) => R.attempts.filter((a) => a.op === o && f(a)).length;
   $("ops-t").innerHTML = `<tr><th>Operator</th><th>Tried</th><th>Valid</th><th>Invalid</th><th>Failed</th><th>Accepted</th></tr>` +
     ops.map((o) => `<tr><td>${opName(o)}</td><td class="num">${row(o, () => true)}</td><td class="num">${row(o, (a) => a.child != null)}</td><td class="num">${row(o, (a) => a.status === "invalid")}</td><td class="num">${row(o, (a) => a.status === "failed")}</td><td class="num">${row(o, (a) => a.accepted)}</td></tr>`).join("");
+}
+
+// ---------------------------------------------------------------- search over seeds
+// Same algorithm and settings; only the seed changes (Seed field, then upward). One card per seed,
+// sorted by best fitness (low to high): 2D topology and 3D view of its best design side by side,
+// the stock histogram below. The 3D view of a card is a still image (one WebGL view per card
+// would hit the browser's limit); "Open in viewer" loads that run in the main views above.
+let seedRuns = [], snapR = null;
+function snap3D(run, w, h) {
+  if (!snapR) { snapR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); snapR.setPixelRatio(1); }
+  snapR.setSize(w, h, false);
+  const keepR = R, keepRAD = RAD, keepG = groups[0];
+  R = run;
+  const sc = new THREE.Scene(), g = new THREE.Group(); sc.add(g);
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x8a929c, 2.2));
+  const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(3, -5, 8); sc.add(d);
+  const box = new THREE.Box3();
+  for (const st of [run.start, run.best]) for (const p of st.ev.positions.map(V)) box.expandByPoint(new THREE.Vector3(...p));
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
+  RAD = r * 0.006; groups[0] = g;
+  try { drawNet(0, run.best, {}); } finally { groups[0] = keepG; }
+  const cam = new THREE.PerspectiveCamera(35, w / h, r / 100, r * 50); cam.up.set(0, 0, 1);
+  cam.position.copy(c).add(new THREE.Vector3(-0.55, -1.25, 0.7).normalize().multiplyScalar(r * 2.6)); cam.lookAt(c);
+  snapR.setClearColor(0x000000, 0); snapR.render(sc, cam);
+  const url = snapR.domElement.toDataURL("image/png");
+  R = keepR; RAD = keepRAD;
+  return url;
+}
+function seedCard(x, rank, best) {
+  const run = x.run, cl = F.cutList(run.best.ev, run.cfg);
+  const div = document.createElement("div"); div.className = "seedres" + (best ? " best" : "");
+  div.innerHTML = `<div class="seedhead"><b>#${rank} · seed ${x.sd}</b><span>fitness <b class="num">${f3(run.best.ev.fitness)}</b></span>` +
+    `<span>${run.best.topo.edges.length} members</span><span>waste ${cl.wastePct.toFixed(1)} %</span><span>${cl.over} over-long</span>` +
+    `<button type="button">Open in viewer</button></div>` +
+    `<div class="seedviews"><div><span>2D net topology</span><svg></svg></div><div><span>3D structure after FDM</span><img alt="3D view, seed ${x.sd}"></div></div>` +
+    `<div class="fig"><svg></svg></div>`;
+  $("seedlist").appendChild(div);
+  const [plan, hsvg] = div.querySelectorAll("svg"), img = div.querySelector("img");
+  const keepR = R, keepBox = planBox;
+  R = run; planBox = null;
+  try { drawPlan(plan, run.best, {}); hist(run.best, null, hsvg, run); } finally { R = keepR; planBox = keepBox; }
+  const vbox = img.parentElement; img.src = snap3D(run, Math.max(320, vbox.clientWidth), vbox.clientHeight || 260);
+  div.querySelector("button").addEventListener("click", () => { stop(); R = run; $("seed").value = x.sd; loadRun(x.ms); window.scrollTo({ top: 0, behavior: "smooth" }); });
+}
+async function runSeeds() {
+  stop();
+  let S; try { S = readSettings(); } catch (e) { $("runinfo").textContent = e.message; return; }
+  const n = +$("nseeds").value || 10, s0 = S.cfg.seed, alg = $("sel").selectedOptions[0].text;
+  $("go").disabled = $("goSeeds").disabled = true; $("seedcard").hidden = false; $("seedlist").innerHTML = "";
+  $("seedh").textContent = `Search over ${n} seeds: ${alg}`;
+  seedRuns = [];
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) {
+    const sd = s0 + i;
+    $("seednote").textContent = `Running seed ${sd} (${i + 1} of ${n})…`; await new Promise((r) => setTimeout(r, 0));
+    try {
+      const t = performance.now(), run = F.run(F.NETS[S.net].make(S.q0, S.load, S.netOpts), Object.assign({}, S.cfg, { seed: sd }));
+      seedRuns.push({ sd, run, ms: performance.now() - t });
+    } catch (e) { $("seednote").textContent = e.message; $("go").disabled = $("goSeeds").disabled = false; return; }
+  }
+  seedRuns.sort((p, q) => p.run.best.ev.fitness - q.run.best.ev.fitness);
+  const fs = seedRuns.map((x) => x.run.best.ev.fitness), m = fs.reduce((p, q) => p + q, 0) / n;
+  const sdv = Math.sqrt(fs.reduce((p, q) => p + (q - m) ** 2, 0) / (n - 1));
+  $("seednote").innerHTML = `Seeds ${s0}–${s0 + n - 1}, same algorithm and settings, ${S.cfg.iterations} attempts each; ${n} runs in ${((performance.now() - t0) / 1000).toFixed(1)} s. ` +
+    `Sorted by best fitness, low (best) to high: best <b class="num">${f3(fs[0])}</b>, mean ${f3(m)} ± ${f3(sdv)}, worst ${f3(fs[n - 1])}. The best run (seed ${seedRuns[0].sd}) is also loaded in the viewer above.`;
+  seedRuns.forEach((x, k) => seedCard(x, k + 1, k === 0));
+  R = seedRuns[0].run; $("seed").value = seedRuns[0].sd; loadRun(seedRuns[0].ms);
+  $("go").disabled = $("goSeeds").disabled = false;
+  $("seedcard").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---------------------------------------------------------------- compare modes
@@ -720,6 +808,7 @@ async function compare() {
 // ---------------------------------------------------------------- wiring
 function stop() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; } }
 $("go").addEventListener("click", runSearch);
+$("goSeeds").addEventListener("click", runSeeds);
 $("cmp").addEventListener("click", compare);
 $("slider").addEventListener("input", (e) => setPos(+e.target.value));
 $("prev").addEventListener("click", () => { stop(); setPos(pos - 1); });
