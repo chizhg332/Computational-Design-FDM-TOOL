@@ -1,4 +1,4 @@
-# Stock bucket explorer (FDM topology mutation, scenario B)
+# Stock-informed form finding through FDM network mutation
 
 Interactive explorer for a topology search on a force-density (FDM) gridshell:
 members are cut from stock lengths ("buckets"), and the search mutates the 2D

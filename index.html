@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stock Bucket Explorer</title>
+<title>Stock-Informed Form Finding</title>
 <meta name="claude:search" content="Interactive 3D explorer for a force-density form-finding net whose topology is mutated until member lengths fit stock pieces in length buckets. Run a search, then scrub through every mutation attempt to see the parent and child nets side by side, the member picked, the operation, the validity check and the annealing accept decision. Includes a pavilion view, a cut list, a length histogram against the buckets, a comparison of selection modes and a workflow diagram of the search.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap">
 <style>
@@ -20,7 +20,7 @@
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
-h1{font-weight:800;font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0 0 4px;text-wrap:balance}
+h1{font-weight:800;font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0 0 4px;text-wrap:balance}.h1sub{font-weight:500;color:var(--muted)}
 h2{font-size:15px;font-weight:600;margin:0 0 6px}
 .lede{color:var(--muted);margin:0;max-width:78ch}
 header{padding:18px max(2vw,14px) 12px;border-bottom:1px solid var(--line)}
@@ -94,8 +94,8 @@ details summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <header>
-  <h1>Stock bucket explorer</h1>
-  <p class="lede">Scenario B: one q for every member, stock in length buckets, gravity from self-weight only. Each member is cut from the shortest piece that is long enough; the offcut is waste. Joints do not make up length. The search mutates the topology; scrub through every attempt below.</p>
+  <h1>Stock-informed form finding <span class="h1sub">through FDM network mutation</span></h1>
+  <p class="lede">A force-density (FDM) net whose members are cut from standard stock lengths. The search mutates the net's topology so that, after form finding, the members fit the stock with as little offcut as possible. One force density q for every member; the only load is the timber's self-weight. Set up a net on the left, run the search, and step through every attempt below.</p>
 </header>
 <div class="app">
 <aside>
