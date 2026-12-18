@@ -195,7 +195,7 @@ details summary{cursor:pointer;font-weight:600}
       <div class="fig small"><svg id="memsvg"></svg></div></div>
     <div class="card"><h2 id="histh">FDM member length and stock histogram</h2>
       <div class="fig"><svg id="histsvg"></svg></div>
-      <p class="hint">Member lengths after FDM in 0.1 m bins (thin bars), coloured by the stock piece each is cut from, then the pieces of that length to buy (hatched bar, with the count). Red: longer than the longest piece. Black tick: the parent's count where it differs. Hover a bar to light up those members in 3D.</p></div>
+      <p class="hint">Member lengths after FDM in 0.1 m bins (thin bars), coloured by the stock piece each is cut from, then the pieces of that length to buy (hatched bar, with the count). Red: longer than the longest piece. Hover a bar to light up those members in 3D.</p></div>
   </div>
   <div class="card" id="seedcard" hidden><h2 id="seedh">Search over seeds</h2><p class="hint" id="seednote" style="margin:0 0 8px"></p><div class="seedtools"><label><input type="checkbox" id="seedsync" checked>Sync views (rotate one, all follow)</label><span>3D: drag to rotate · right-drag or Shift-drag to pan · click a view, then wheel to zoom · double-click to reset</span></div><div id="seedlist"></div></div>
 <canvas id="seedcv"></canvas>
@@ -636,8 +636,8 @@ const BW = 0.1;
 function hist(par, ch, svgEl, run) {
   // Columns, left to right: for each stock length B[k], the 0.1 m bins of the members cut from it
   // (thin bars), then the pieces of B[k] to buy (wide hatched bar); last, one bar for every
-  // over-long member (longer than the longest piece). Black tick: the parent's count, drawn only
-  // where it differs from the child's. Hover a bar: its members light up in 3D.
+  // over-long member (longer than the longest piece). (The parent-count tick was removed in v59.)
+  // Hover a bar: its members light up in 3D.
   const s = svgEl || $("histsvg"), [W, H] = svgSize(s), cfg = (run || R).cfg, B = cfg.buckets, bc = bucketCol(), top = B[B.length - 1];
   const cur = (ch || par).ev, prev = par.ev;
   const binOf = (L) => Math.max(0, Math.ceil(L / BW - 1e-9) - 1);             // bin j holds (j·BW, (j+1)·BW]
@@ -659,8 +659,8 @@ function hist(par, ch, svgEl, run) {
   const cnt = (ev, c) => c.kind === "bin" ? ev.lengths.filter((L, i) => !isOver(ev, i) && binOf(L) === c.j).length
     : c.kind === "stock" ? ev.stock.filter((o) => o.b === c.k && o.kind !== "over").length
     : ev.stock.filter((o) => o.kind === "over").length;
-  const ymax = Math.max(1, ...cols.map((c) => Math.max(cnt(cur, c), cnt(prev, c))));
-  const pad = { l: 8, r: 8, t: 22, b: 34 }, X = (u) => pad.l + (W - pad.l - pad.r) * u / x, Y = (v) => H - pad.b - (H - pad.t - pad.b) * v / ymax;
+  const ymax = Math.max(1, ...cols.map((c) => cnt(cur, c)));   // v59: no parent tick, scale to the shown design
+  const pad = { l: 8, r: 8, t: 34, b: 34 }, X = (u) => pad.l + (W - pad.l - pad.r) * u / x, Y = (v) => H - pad.b - (H - pad.t - pad.b) * v / ymax;
   const ink = css("--ink"), muted = css("--muted");
   let out = `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="black" stroke-opacity=".35" stroke-width="2"/></pattern></defs>`;
   out += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="${css("--line")}"/>`;
@@ -669,8 +669,7 @@ function hist(par, ch, svgEl, run) {
     const x0 = X(c.x) + 0.5, w = Math.max(1, X(c.x + c.w) - X(c.x) - 1), cx = x0 + w / 2;
     if (n) out += `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="${col}" opacity="${c.kind === "stock" ? 0.55 : 0.9}"/>` +
       (c.kind === "stock" ? `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="url(#hatch)" stroke="${col}" stroke-width="1.5"/>` : "");
-    if (ch && np !== n) out += `<line x1="${x0}" x2="${x0 + w}" y1="${Y(np)}" y2="${Y(np)}" stroke="${ink}" stroke-width="1.5"/>`;
-    if (wide) out += `<text x="${cx}" y="${Y(Math.max(n, ch ? np : 0)) - 4}" text-anchor="middle" class="num" font-weight="600">${n}</text>` +
+    if (wide) out += `<text x="${cx}" y="${Y(n) - 4}" text-anchor="middle" class="num" font-weight="600">${n}</text>` +
       `<text x="${cx}" y="${H - 18}" text-anchor="middle" font-weight="600">${c.kind === "stock" ? B[c.k] + " m" : "> " + top}</text>` +
       `<text x="${cx}" y="${H - 5}" text-anchor="middle" fill="${muted}">${c.kind === "stock" ? "pieces" : "too long"}</text>`;
     const tip = c.kind === "stock" ? `${n} pieces of ${B[c.k]} m to buy (all members cut from ${B[c.k]} m)`
