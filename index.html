@@ -102,6 +102,7 @@ main{padding:12px max(1.5vw,12px) 40px;display:flex;flex-direction:column;gap:12
 .card .big{font-size:19px;font-weight:800;line-height:1.2;margin-bottom:3px}
 .card p{margin:0;font-size:13.5px}
 .num{font-variant-numeric:tabular-nums}
+.h2btn{display:flex;justify-content:space-between;align-items:center;gap:8px}.h2btn button{min-height:28px;padding:2px 10px;font-size:12.5px;font-weight:500}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .fig{position:relative;height:210px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .fig.small{height:110px}
@@ -193,9 +194,8 @@ details summary{cursor:pointer;font-weight:600}
     <div class="card"><h2>Fitness: stock cost ÷ total member length</h2><p class="hint" id="fitnow" style="margin:-4px 0 6px"></p>
       <div class="fig"><svg id="fitsvg"></svg></div>
       <div class="fig small"><svg id="memsvg"></svg></div></div>
-    <div class="card"><h2 id="histh">FDM member length and stock histogram</h2>
-      <div class="fig"><svg id="histsvg"></svg></div>
-      <p class="hint">Member lengths after FDM in 0.1 m bins (thin bars), coloured by the stock piece each is cut from, then the pieces of that length to buy (hatched bar, with the count). Red: longer than the longest piece. Hover a bar to light up those members in 3D.</p></div>
+    <div class="card"><h2 id="histh" class="h2btn"><span>FDM member length and stock histogram</span><button type="button" id="histpng" title="Download the histogram as a PNG (3× resolution)">Save PNG</button></h2>
+      <div class="fig"><svg id="histsvg"></svg></div></div>
   </div>
   <div class="card" id="seedcard" hidden><h2 id="seedh">Search over seeds</h2><p class="hint" id="seednote" style="margin:0 0 8px"></p><div class="seedtools"><label><input type="checkbox" id="seedsync" checked>Sync views (rotate one, all follow)</label><span>3D: drag to rotate · right-drag or Shift-drag to pan · click a view, then wheel to zoom · double-click to reset</span></div><div id="seedlist"></div></div>
 <canvas id="seedcv"></canvas>
@@ -671,7 +671,7 @@ function hist(par, ch, svgEl, run) {
       (c.kind === "stock" ? `<rect x="${x0}" y="${Y(n)}" width="${w}" height="${Y(0) - Y(n)}" fill="url(#hatch)" stroke="${col}" stroke-width="1.5"/>` : "");
     if (wide) out += `<text x="${cx}" y="${Y(n) - 4}" text-anchor="middle" class="num" font-weight="600">${n}</text>` +
       `<text x="${cx}" y="${H - 18}" text-anchor="middle" font-weight="600">${c.kind === "stock" ? B[c.k] + " m" : "> " + top}</text>` +
-      `<text x="${cx}" y="${H - 5}" text-anchor="middle" fill="${muted}">${c.kind === "stock" ? "pieces" : "too long"}</text>`;
+      `<text x="${cx}" y="${H - 5}" text-anchor="middle" fill="${muted}">${c.kind === "stock" ? "stock" : "too long"}</text>`;
     const tip = c.kind === "stock" ? `${n} pieces of ${B[c.k]} m to buy (all members cut from ${B[c.k]} m)`
       : c.kind === "over" ? `${n} member(s) longer than the ${top} m piece` + (ch ? ` (parent: ${np})` : "")
       : `${(c.j * BW).toFixed(1)}–${((c.j + 1) * BW).toFixed(1)} m: ${n} member(s), cut from ${B[c.k]} m, offcut ${Math.max(0, B[c.k] - (c.j + 1) * BW).toFixed(1)}–${(B[c.k] - c.j * BW).toFixed(1)} m each` + (ch ? ` (parent: ${np})` : "");
@@ -679,8 +679,8 @@ function hist(par, ch, svgEl, run) {
   });
   // under each group of thin bars: the length range it covers
   for (const g of groups) out += `<text x="${(X(g.x0) + X(g.x1)) / 2}" y="${H - 18}" text-anchor="middle" fill="${muted}">${g.lab}</text>` +
-    `<text x="${(X(g.x0) + X(g.x1)) / 2}" y="${H - 5}" text-anchor="middle" fill="${muted}">members</text>`;
-  out += `<text class="hkey" x="${W - pad.r}" y="${11}" text-anchor="end" fill="${muted}">thin bars: members per ${BW} m · hatched: pieces to buy</text>`;
+    `<text x="${(X(g.x0) + X(g.x1)) / 2}" y="${H - 5}" text-anchor="middle" fill="${muted}">member</text>`;
+  out += `<text class="hkey" x="${W - pad.r}" y="${11}" text-anchor="end" fill="${muted}">thin bars: member lengths per ${BW} m · hatched: stock to buy</text>`;
   s.innerHTML = out;
   if (svgEl) return;   // a seed card: no link to the main 3D view
   s.onmouseover = (e) => {
@@ -845,6 +845,28 @@ async function runSeeds() {
 function stop() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; } }
 $("go").addEventListener("click", runSearch);
 $("goSeeds").addEventListener("click", runSeeds);
+// v60: save a chart as PNG. The SVG is cloned with its computed text styles inlined (page CSS does not
+// reach an SVG drawn as an image), hidden text and hover targets dropped, on white, at 3× for print.
+function savePNG(svg, name, scale = 3) {
+  const NS = "http://www.w3.org/2000/svg", [W, H] = svgSize(svg), c = svg.cloneNode(true);
+  c.setAttribute("xmlns", NS); c.setAttribute("width", W); c.setAttribute("height", H);
+  if (!c.getAttribute("viewBox")) c.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const src = svg.querySelectorAll("text"), dst = c.querySelectorAll("text");
+  src.forEach((t, i) => { const cs = getComputedStyle(t), d = dst[i];
+    if (cs.display === "none") { d.remove(); return; }
+    d.setAttribute("fill", cs.fill); d.setAttribute("font-family", "Figtree, Helvetica, Arial, sans-serif");
+    d.setAttribute("font-size", cs.fontSize); d.setAttribute("font-weight", cs.fontWeight); });
+  c.querySelectorAll(".hhit").forEach((e) => e.remove());
+  const bg = document.createElementNS(NS, "rect"); bg.setAttribute("width", W); bg.setAttribute("height", H); bg.setAttribute("fill", "#fff"); c.insertBefore(bg, c.firstChild);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], { type: "image/svg+xml" })), img = new Image();
+  img.onload = () => {
+    const cv = document.createElement("canvas"); cv.width = W * scale; cv.height = H * scale;
+    const g = cv.getContext("2d"); g.scale(scale, scale); g.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+    cv.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, "image/png");
+  };
+  img.src = url;
+}
+$("histpng").addEventListener("click", () => savePNG($("histsvg"), "fdm-histogram.png"));
 for (const [box, grp] of [["seedsync", "seed"], ["algsync", "alg"], ["galsync", "gal"], ["gal8sync", "gal8"]]) $(box).addEventListener("change", () => { const v = seedViews.find((x) => x.grp === grp); if ($(box).checked && v) { syncFrom(v); seedDraw(); } });
 $("slider").addEventListener("input", (e) => setPos(+e.target.value));
 $("prev").addEventListener("click", () => { stop(); setPos(pos - 1); });
