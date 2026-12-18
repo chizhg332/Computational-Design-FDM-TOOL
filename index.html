@@ -847,6 +847,10 @@ $("go").addEventListener("click", runSearch);
 $("goSeeds").addEventListener("click", runSeeds);
 // v60: save a chart as PNG. The SVG is cloned with its computed text styles inlined (page CSS does not
 // reach an SVG drawn as an image), hidden text and hover targets dropped, on white, at 3× for print.
+// Inside the Claude artifact viewer a page may only save files through its "downloads" capability;
+// elsewhere (GitHub Pages, a local file) a plain download link is used.
+let dlNS = null;
+if (window.claude && typeof window.claude.use === "function") window.claude.use("downloads").then((d) => { dlNS = d; }, () => {});
 function savePNG(svg, name, scale = 3) {
   const NS = "http://www.w3.org/2000/svg", [W, H] = svgSize(svg), c = svg.cloneNode(true);
   c.setAttribute("xmlns", NS); c.setAttribute("width", W); c.setAttribute("height", H);
@@ -862,7 +866,10 @@ function savePNG(svg, name, scale = 3) {
   img.onload = () => {
     const cv = document.createElement("canvas"); cv.width = W * scale; cv.height = H * scale;
     const g = cv.getContext("2d"); g.scale(scale, scale); g.drawImage(img, 0, 0); URL.revokeObjectURL(url);
-    cv.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, "image/png");
+    cv.toBlob((b) => {
+      if (dlNS) { dlNS.save({ filename: name, data: b }).catch(() => {}); return; }   // in Claude: the viewer confirms the save
+      const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, "image/png");
   };
   img.src = url;
 }
